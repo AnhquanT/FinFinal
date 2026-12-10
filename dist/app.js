@@ -14,14 +14,54 @@ import {LEARN_PROFILES_KEY,MATCH_SIZE,LEARN_TABS,profileLetter,readLearnProfiles
 
 const $=s=>document.querySelector(s),E=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const icon=(name)=>`<svg class="icon" viewBox="0 0 24 24" aria-hidden="true">${({book:'<path d="M4 4h12a4 4 0 0 1 4 4v13H7a3 3 0 0 1-3-3V4Z"/><path d="M4 17h16M9 8h6M9 12h4"/>',sun:'<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5 19 19M5 19l1.5-1.5M17.5 6.5 19 5"/>',close:'<path d="m6 6 12 12M6 18 18 6"/>',hint:'<path d="M9 18h6M10 21h4M8.5 14.5a6 6 0 1 1 7 0c-1 .7-1.5 1.5-1.5 3.5h-4c0-2-.5-2.8-1.5-3.5Z"/>',check:'<path d="m5 12 4 4L19 6"/>',flag:'<path d="M5 21V3h13l-3 5 3 5H5"/>',grid:'<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>',share:'<path d="M12 16V3m-4 4 4-4 4 4M5 12v8h14v-8"/>',home:'<path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1V10Z"/>',clock:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>'})[name]||''}</svg>`;
-const STORAGE='exam-studio.bus170.v1';let db={attempts:[],activeId:null,practiceProgress:cleanPracticeProgress(null)},active=null,screen='home',homeMode='practice',shared=null,saveTimer,toastTimer,modalConfirm=null,storageWarned=false,navOpen=null;
-try{const raw=localStorage.getItem(STORAGE);if(raw){const x=JSON.parse(raw);if(Array.isArray(x.attempts)){db={attempts:x.attempts.filter(validAttempt),activeId:x.activeId,practiceProgress:cleanPracticeProgress(x.practiceProgress)};active=db.attempts.find(a=>a.id===db.activeId)||null;}}}catch{}
-for(const attempt of db.attempts)attempt.exam=setupExam(attempt.exam);
-reconcilePracticeAttempts(db.practiceProgress,db.attempts);
-const PRACTICE_PREFS='exam-studio.practice-preferences.v1';
+const LEGACY_STORAGE='exam-studio.bus170.v1',LEGACY_PREFS='exam-studio.practice-preferences.v1';
+const PROFILE_STORAGE='exam-studio.practice-profile.v1:',LEGACY_MIGRATED='exam-studio.practice-migrated.v1';
+let learnProfiles;
+try { learnProfiles=readLearnProfiles(localStorage); } catch { learnProfiles={active:'A',profiles:{A:{}}}; }
+const profilePracticeCache=new Map();
+let db,active=null,screen='home',homeMode='practice',shared=null,saveTimer,toastTimer,modalConfirm=null,storageWarned=false,navOpen=null;
 let practiceModule='',quickMCQPreference=3,practiceClock=null,lastPracticeSave=0;
-try{const prefs=JSON.parse(localStorage.getItem(PRACTICE_PREFS)||'{}');if(Object.hasOwn(TOPICS,prefs.module))practiceModule=prefs.module;if(Number.isInteger(prefs.mcq)&&prefs.mcq>=1&&prefs.mcq<=5)quickMCQPreference=prefs.mcq;}catch{}
-function savePracticePreferences(){try{localStorage.setItem(PRACTICE_PREFS,JSON.stringify({module:practiceModule,mcq:quickMCQPreference}));}catch{}}
+function saveProfileRegistry(){
+ try{localStorage.setItem(LEARN_PROFILES_KEY,JSON.stringify(learnProfiles));return true;}catch{return false;}
+}
+function loadPracticeProfile(letter){
+ let data=profilePracticeCache.get(letter);
+ if(!data){
+  let x={},prefs={};
+  try{
+   const raw=localStorage.getItem(PROFILE_STORAGE+letter);
+   if(raw)x=JSON.parse(raw)||{};
+   else if(letter==='A'&&!localStorage.getItem(LEGACY_MIGRATED)){
+    x=JSON.parse(localStorage.getItem(LEGACY_STORAGE)||'{}')||{};
+    prefs=JSON.parse(localStorage.getItem(LEGACY_PREFS)||'{}')||{};
+   }
+  }catch{}
+  data={attempts:Array.isArray(x.attempts)?x.attempts.filter(validAttempt):[],activeId:x.activeId??null,
+   practiceProgress:cleanPracticeProgress(x.practiceProgress),preferences:x.preferences||prefs};
+  for(const attempt of data.attempts)attempt.exam=setupExam(attempt.exam);
+  reconcilePracticeAttempts(data.practiceProgress,data.attempts);
+  profilePracticeCache.set(letter,data);
+  try{localStorage.setItem(PROFILE_STORAGE+letter,JSON.stringify(data));if(letter==='A')localStorage.setItem(LEGACY_MIGRATED,'yes');}catch{}
+ }
+ db=data;active=db.attempts.find(a=>a.id===db.activeId)||null;
+ practiceModule=Object.hasOwn(TOPICS,db.preferences?.module)?db.preferences.module:'';
+ quickMCQPreference=Number.isInteger(db.preferences?.mcq)&&db.preferences.mcq>=1&&db.preferences.mcq<=5?db.preferences.mcq:3;
+ homeMode='practice';practiceClock=null;lastPracticeSave=0;
+}
+function storePracticeProfile(){
+ profilePracticeCache.set(learnProfiles.active,db);
+ try{localStorage.setItem(PROFILE_STORAGE+learnProfiles.active,JSON.stringify(db));return true;}catch{return false;}
+}
+function savePracticePreferences(){
+ db.preferences={module:practiceModule,mcq:quickMCQPreference};
+ if(!storePracticeProfile()&&!storageWarned){storageWarned=true;toast('Profile storage is full or unavailable. Export your progress to keep it.');}
+}
+// Existing global Practice attempts are migrated to A, regardless of which Learn profile was last open.
+try{if(localStorage.getItem(LEGACY_STORAGE)&&!localStorage.getItem(LEGACY_MIGRATED)){
+ if(!Object.hasOwn(learnProfiles.profiles,'A'))learnProfiles.profiles.A={};
+ loadPracticeProfile('A');saveProfileRegistry();
+}}catch{}
+loadPracticeProfile(learnProfiles.active);
 function trackPracticeTime(now=Date.now()){
  if(practiceClock)practiceClock.entry.ms+=Math.min(5000,Math.max(0,now-practiceClock.at));
  const q=screen==='exam'&&active&&!active.finished&&document.visibilityState!=='hidden'?current():null;
@@ -72,7 +112,7 @@ document.documentElement.dataset.studyLayout = bottomUp ? 'bottom-up' : 'standar
 try{shared=examFromParams(new URLSearchParams(location.search));}catch(err){setTimeout(()=>toast(err.message),100);}
 try{document.documentElement.dataset.theme=localStorage.getItem('exam-studio.theme')||(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light');}catch{}
 function toast(text){$('#toast').textContent=text;$('#toast').classList.add('visible');clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('#toast').classList.remove('visible'),3800);}
-function persist(now=false){clearTimeout(saveTimer);const run=()=>{trackPracticeTime();if(active){const i=db.attempts.findIndex(a=>a.id===active.id);active.updated=Date.now();if(i>=0)db.attempts[i]=active;else db.attempts.unshift(active);db.activeId=active.id;}reconcilePracticeAttempts(db.practiceProgress,db.attempts);db.attempts.sort((a,b)=>(b.updated||0)-(a.updated||0));db.attempts=db.attempts.slice(0,12);try{localStorage.setItem(STORAGE,JSON.stringify(db));}catch{if(!storageWarned){storageWarned=true;toast('Browser storage is unavailable or full. Export a backup to keep this attempt.');}}};if(now)run();else saveTimer=setTimeout(run,220);}
+function persist(now=false){clearTimeout(saveTimer);const run=()=>{trackPracticeTime();if(active){const i=db.attempts.findIndex(a=>a.id===active.id);active.updated=Date.now();if(i>=0)db.attempts[i]=active;else db.attempts.unshift(active);db.activeId=active.id;}reconcilePracticeAttempts(db.practiceProgress,db.attempts);db.attempts.sort((a,b)=>(b.updated||0)-(a.updated||0));if(!storePracticeProfile()&&!storageWarned){storageWarned=true;toast('Profile storage is unavailable or full. Export a backup to keep your sessions.');}};if(now)run();else saveTimer=setTimeout(run,220);}
 function setUrl(exam){const url=new URL(location.href);url.search=examParams(exam).toString();url.hash='';history.replaceState({},'',url);}
 function link(exam=active?.exam){if(!exam)return location.origin+location.pathname;const url=new URL(location.href);url.search=examParams(exam).toString();url.hash='';return url.href;}
 function response(q){return active.responses[q.id]??={answers:{},hints:0,checks:0,confidence:'',flag:false,shown:false,dirty:false};}
@@ -88,7 +128,7 @@ function header(exam=false){
  const actions = exam
   ? `<span id="timer" class="timer smalltext"></span>${cheatButton}<button class="small" data-action="finish"><span>Finish<span class="wide-label"> & review</span></span></button>`
   : `${screen==='practice'||screen==='report'?`<button class="small" data-action="notebook" aria-label="Mistake notebook">${icon('book')}<span class="button-text">Mistake notebook</span></button>`:''}${cheatButton}`;
- return `<header class="topbar"><button class="brand" data-action="home" aria-label="Exam Studio home"><img src="./icon.svg" alt=""><span>Exam Studio<small>BUS1 170 · FINANCE FINAL</small></span></button><div class="top-actions">${actions}<button class="iconbtn ghost" data-action="theme" aria-label="Toggle light or dark mode" title="Toggle light or dark mode" aria-pressed="${document.documentElement.dataset.theme==='dark'}">${icon('sun')}</button></div></header>`;
+ return `<header class="topbar"><button class="brand" data-action="home" aria-label="Exam Studio home"><img src="./icon.svg" alt=""><span>Exam Studio<small>BUS1 170 · FINANCE FINAL</small></span></button><div class="top-actions">${actions}<button class="iconbtn ghost" data-action="theme" aria-label="Toggle light or dark mode" title="Toggle light or dark mode" aria-pressed="${document.documentElement.dataset.theme==='dark'}">${icon('sun')}</button><button class="iconbtn header-profile" data-action="study-profiles" aria-label="Switch profile, current profile ${E(learnProfiles.active)}" title="Profile ${E(learnProfiles.active)}"><span class="profile-avatar" aria-hidden="true">${E(learnProfiles.active)}</span></button></div></header>`;
 }
 function date(t){return new Date(t).toLocaleDateString(undefined,{month:'short',day:'numeric'})+' · '+new Date(t).toLocaleTimeString(undefined,{hour:'numeric',minute:'2-digit'});}
 function studyPreference(description='Study from concrete examples and build up to the concept.') {
@@ -125,6 +165,7 @@ function renderHome(){
     <span class="mode-open">Open Practice <span aria-hidden="true">→</span></span>
    </button>
   </div>
+  ${homeHistory()}
   <div class="menu-footer"><p class="smalltext muted">Based on the 107-page final review.</p><button class="small" data-action="share-home">${icon('share')}Share fresh session</button></div>
  </main>`;
  linkCourseTerms($('#app'));
@@ -176,14 +217,129 @@ let termReviewed = new Set();
 let moduleRuns;
 const moduleTermGroups = new Map(Object.keys(TOPICS).map(id=>[id,TERMS.filter(term=>term.topic===id).map(term=>term.id)]).filter(([,ids])=>ids.length));
 let matchRound = null;
-let learnProfiles;
 let learnStorageWarned = false;
 const termById = new Map(TERMS.map(term=>[term.id,term]));
-try { learnProfiles = readLearnProfiles(localStorage); }
-catch { learnProfiles = {active:'A',profiles:{A:{}}}; }
+let learnHistory=[],learnSessionId=null,learnReplayRounds=[];
 
 function filteredTerms() {
  return TERMS.filter(term => (!termModule || term.topic === termModule) && matchesTerm(term, termQuery));
+}
+
+
+function sanitizeLearnHistory(value){
+ if(!Array.isArray(value))return [];
+ const seenIds=new Set(),out=[];
+ for(const record of value){
+  if(!record||typeof record.id!=='string'||seenIds.has(record.id)||!['study','cards','match'].includes(record.mode)||!Number.isFinite(record.started))continue;
+  const deck=[...new Set((Array.isArray(record.deck)?record.deck:[]).filter(id=>termById.has(id)))];
+  if(!deck.length)continue;
+  const ids=new Set(deck),seen=[...new Set((Array.isArray(record.seen)?record.seen:[]).filter(id=>ids.has(id)))];
+  const terms=deck.map(id=>termById.get(id)),rounds=[];
+  for(const saved of Array.isArray(record.rounds)?record.rounds:[]){
+   const r=restoreMatchRound(saved,terms);
+   if(r&&!rounds.some(x=>x.offset===r.offset))rounds.push({offset:r.offset,terms:r.terms,clues:r.clues,matched:r.matched});
+  }
+  seenIds.add(record.id);
+  out.push({id:record.id,mode:record.mode,module:Object.hasOwn(TOPICS,record.module)?record.module:'',query:typeof record.query==='string'?record.query.slice(0,200):'',deck,seen,rounds,started:record.started,updated:Number.isFinite(record.updated)?record.updated:record.started,bottomUp:record.bottomUp===true,position:Math.max(0,Math.min(deck.length-1,Number(record.position)||0))});
+ }
+ return out;
+}
+function beginLearnSession(){learnSessionId=null;learnReplayRounds=[];}
+function historyMatchRound(offset=0){
+ const saved=learnReplayRounds.find(r=>r.offset===offset);
+ const round=saved?restoreMatchRound({...saved,matched:[],selected:null,hint:null,wrong:null,feedback:''},termDeck):null;
+ return round||createMatchRound(termDeck,offset);
+}
+function captureLearnSession(){
+ if(!['study','cards','match'].includes(termsTab)||!termDeck.length)return;
+ const ids=termDeck.map(t=>t.id);
+ let record=learnHistory.find(r=>r.id===learnSessionId);
+ if(!record||record.mode!==termsTab||record.module!==termModule||record.query!==termQuery||record.bottomUp!==bottomUp||record.deck.join('|')!==ids.join('|')){
+  const now=Date.now();
+  record={id:newSeed()+'-'+now,mode:termsTab,module:termModule,query:termQuery,bottomUp,deck:ids,seen:[],rounds:[],started:now,updated:now,position:0};
+  learnHistory.unshift(record);learnSessionId=record.id;
+ }
+ const seen=new Set(record.seen);
+ if(termsTab==='match'&&matchRound){
+  for(const id of matchRound.matched)seen.add(id);
+  const snapshot={offset:matchRound.offset,terms:[...matchRound.terms],clues:[...matchRound.clues],matched:[...matchRound.matched]};
+  const i=record.rounds.findIndex(r=>r.offset===snapshot.offset);
+  if(i<0)record.rounds.push(snapshot);else record.rounds[i]=snapshot;
+ }else if(termsTab==='study'||termRevealed){const term=termDeck[termPosition];if(term)seen.add(term.id);}
+ record.seen=[...seen];record.position=termsTab==='match'?(matchRound?.offset??0):termPosition;record.updated=Date.now();
+}
+function learningHistoryForProfile(){
+ return sanitizeLearnHistory(learnProfiles.profiles[learnProfiles.active]?.history);
+}
+function moduleHistoryName(module){return module&&TOPICS[module]?'Module '+TOPICS[module].module+' · '+TOPICS[module].title:'All modules';}
+function practiceHistoryName(attempt){
+ const exam=attempt.exam,topics=[...new Set(exam.questions.map(q=>q.topic))];
+ const kind=exam.kind==='quick'?'Quick Study':attempt.mode==='exam'?'Timed exam':'Practice';
+ return kind+' · '+(topics.length===1?moduleHistoryName(topics[0]):topics.length===Object.keys(TOPICS).length?'All modules':topics.length+' modules');
+}
+function homeHistory(){
+ const entries=[];
+ for(const attempt of db.attempts){
+  entries.push({id:attempt.id,kind:'practice',time:attempt.started||attempt.updated||0,title:practiceHistoryName(attempt),detail:attempt.exam.questions.length+' questions · '+(attempt.finished?'Completed':'Saved in progress'),status:attempt.finished?'Completed':'In progress'});
+ }
+ for(const record of learningHistoryForProfile()){
+  const name=record.mode==='cards'?'Flashcards':record.mode==='match'?'Match':'Study';
+  entries.push({id:record.id,kind:'learn',time:record.started,title:name+' · '+moduleHistoryName(record.module),detail:record.seen.length+' / '+record.deck.length+' '+(record.mode==='match'?'pairs matched':'cards reviewed'),status:record.seen.length===record.deck.length?'Completed':'In progress'});
+ }
+ entries.sort((a,b)=>b.time-a.time);
+ const rows=list=>list.map(item=>'<button class="history-session-row" data-action="history-view" data-kind="'+item.kind+'" data-id="'+E(item.id)+'"><span class="history-session-icon">'+icon(item.kind==='practice'?'grid':'book')+'</span><span class="history-session-text"><strong>'+E(item.title)+'</strong><small>'+E(item.detail)+' · '+E(date(item.time))+'</small></span><span class="history-session-status">'+E(item.status)+'</span><span class="history-session-chevron" aria-hidden="true">›</span></button>').join('');
+ return '<section class="card glass-card home-session-history"><div class="row between"><div><div class="eyebrow">Profile '+E(learnProfiles.active)+'</div><h2>Study history</h2></div><span class="chip">'+entries.length+' session'+(entries.length===1?'':'s')+'</span></div>'+
+  (entries.length?'<div class="session-history-list">'+rows(entries.slice(0,6))+'</div>'+
+   (entries.length>6?'<details class="older-history"><summary>Show '+(entries.length-6)+' older sessions</summary><div class="session-history-list">'+rows(entries.slice(6))+'</div></details>':''):
+   '<p class="muted history-empty">Your Study, Flashcards, Match and Practice sessions will appear here after you start.</p>')+'</section>';
+}
+function historyActions(kind,id,resume=false){
+ return '<div class="session-detail-actions"><button class="primary" data-action="history-replay" data-kind="'+kind+'" data-id="'+E(id)+'">Replay exact set</button>'+
+  (resume?'<button data-action="resume" data-id="'+E(id)+'">Resume saved attempt</button>':'')+'</div>';
+}
+function showSessionHistory(kind,id){
+ if(kind==='practice'){
+  const attempt=db.attempts.find(a=>a.id===id);if(!attempt)return;
+  const summary=summarize(attempt.exam,attempt.responses);
+  const items=summary.rows.map((row,i)=>{
+   const q=row.q,canReview=attempt.finished||row.first||row.revealed;
+   const body=canReview?reviewBody(row):'<p>'+E(studyStem(q).split(/\n\s*\nSetup only\b/i)[0])+'</p>'+
+    (q.type==='mcq'?'<div class="review-options">'+q.options.map(opt=>'<div class="review-option">'+E(opt.text)+(row.answers.choice===opt.id?' <span class="chip">Your choice</span>':'')+'</div>').join('')+'</div>':
+     '<div class="saved-inputs">'+q.fields.map(field=>'<p><strong>'+E(field.label)+'</strong> · '+E(row.answers[field.id]||'Not entered')+'</p>').join('')+'</div>')+
+     '<p class="smalltext muted">Not checked yet.</p>';
+   return '<details class="session-detail-item"><summary><strong>Question '+(i+1)+' · '+E(q.title)+'</strong><span>'+E(TOPICS[q.topic].title)+'</span></summary><div class="session-detail-body">'+body+'</div></details>';
+  }).join('');
+  showModal(practiceHistoryName(attempt),'<p class="muted">'+E(date(attempt.started||attempt.updated))+' · '+summary.answered+' / '+summary.rows.length+' attempted'+(attempt.finished?' · '+fmt(summary.score,1)+' / '+summary.max+' points':' · In progress')+'</p>'+
+   historyActions(kind,id,!attempt.finished)+'<div class="session-detail-list">'+items+'</div>');
+ }else if(kind==='learn'){
+  const record=learningHistoryForProfile().find(r=>r.id===id);if(!record)return;
+  const name=record.mode==='cards'?'Flashcards':record.mode==='match'?'Match':'Study';
+  const seen=new Set(record.seen);
+  const items=record.deck.map((termId,i)=>{
+   const term=termById.get(termId);
+   return '<details class="session-detail-item"><summary><strong>'+(i+1)+'. '+E(term.name)+'</strong><span>'+(seen.has(termId)?(record.mode==='match'?'✓ Matched':'✓ Reviewed'):'Not completed')+'</span></summary><div class="session-detail-body">'+
+    (record.bottomUp?'<p><strong>Example:</strong> '+E(termExample(term))+'</p>':'')+'<p>'+E(term.definition)+'</p><p class="smalltext muted">'+E(termReference(term))+'</p></div></details>';
+  }).join('');
+  showModal(name+' · '+moduleHistoryName(record.module),'<p class="muted">'+E(date(record.started))+' · '+record.seen.length+' / '+record.deck.length+' '+(record.mode==='match'?'pairs matched':'cards reviewed')+(record.bottomUp?' · Bottom-up':'')+(record.query?' · Search: '+E(record.query):'')+'</p>'+
+   historyActions(kind,id)+'<div class="session-detail-list">'+items+'</div>');
+ }
+}
+function replaySession(kind,id){
+ if(kind==='practice'){
+  const attempt=db.attempts.find(a=>a.id===id);if(!attempt)return;
+  $('#modal').close();startAttempt(structuredClone(attempt.exam),attempt.mode);return;
+ }
+ const record=learningHistoryForProfile().find(r=>r.id===id);if(!record)return;
+ closeCheat(false);$('#modal').close();persistLearnProgress();
+ if(!termDeckReady)restoreLearnProgress();
+ beginLearnSession();termsTab=record.mode;termModule=record.module;termQuery=record.query;
+ termDeck=record.deck.map(id=>termById.get(id)).filter(Boolean);termDeckReady=true;
+ termPosition=0;termRevealed=false;matchRound=null;learnReplayRounds=record.rounds.map(r=>({...r,matched:[]}));
+ bottomUp=record.bottomUp;document.documentElement.dataset.studyLayout=bottomUp?'bottom-up':'standard';
+ try{localStorage.setItem(BOTTOM_UP,bottomUp?'on':'off');}catch{}
+ restartModulePasses(moduleRuns,termsTab,termDeck,moduleTermGroups);
+ const url=new URL(location.href);url.search='';url.hash='learn';history.replaceState({},'',url);
+ renderTermsReview();window.scrollTo(0,0);
 }
 
 function restoreLearnProgress() {
@@ -198,15 +354,19 @@ function restoreLearnProgress() {
  termReviewed = new Set(Array.isArray(saved.reviewed) ? saved.reviewed.filter(id=>termById.has(id)) : []);
  moduleRuns = restoreModuleRuns(saved.moduleRuns,moduleTermGroups);
  matchRound = restoreMatchRound(saved.match,termDeck);
+ learnHistory = sanitizeLearnHistory(saved.history);
+ learnSessionId = learnHistory.some(entry=>entry.id===saved.sessionId)?saved.sessionId:null;
+ learnReplayRounds = Array.isArray(saved.replayRounds)?saved.replayRounds:[];
  termDeckReady = true;
 }
 
 function persistLearnProgress() {
  if (!termDeckReady) return;
  learnProfiles.profiles[learnProfiles.active] = {
+  ...learnProfiles.profiles[learnProfiles.active],
   tab:termsTab,module:termModule,query:termQuery,deck:termDeck.map(term=>term.id),
   current:termDeck[termPosition]?.id ?? null,revealed:termRevealed,bottomUp,
-  reviewed:[...termReviewed],match:matchRound,moduleRuns
+  reviewed:[...termReviewed],match:matchRound,moduleRuns,history:learnHistory,sessionId:learnSessionId,replayRounds:learnReplayRounds
  };
  try { localStorage.setItem(LEARN_PROFILES_KEY, JSON.stringify(learnProfiles)); }
  catch {
@@ -257,6 +417,7 @@ function recordLearnTerm(term) {
  recordModuleTerm(moduleRuns,termsTab,term,moduleTermGroups);
 }
 function restartLearnPass() {
+ beginLearnSession();
  restartModulePasses(moduleRuns,termsTab,termDeck,moduleTermGroups);
  if (termsTab === 'match') matchRound = createMatchRound(termDeck);
  else { termPosition = 0; termRevealed = false; }
@@ -265,36 +426,69 @@ function restartLearnPass() {
 }
 
 function learnProfileBar() {
- return '<div class="learn-profile-bar"><button class="small profile-trigger" data-action="study-profiles" aria-label="Switch study profile, current profile ' +
-  E(learnProfiles.active) + '"><span class="profile-avatar" aria-hidden="true">' + E(learnProfiles.active) +
-  '</span><span>Profile ' + E(learnProfiles.active) + '</span><span class="muted">Switch</span></button>' +
-  '<p class="smalltext muted" id="learn-progress">' + termReviewed.size + ' / ' + TERMS.length + ' terms reviewed</p></div>';
+ return '<div class="learn-profile-bar"><p class="smalltext muted">Profile '+E(learnProfiles.active)+'</p>'+
+ '<p class="smalltext muted" id="learn-progress">'+termReviewed.size+' / '+TERMS.length+' terms reviewed</p></div>';
 }
-
 function showStudyProfiles() {
- const names = Object.keys(learnProfiles.profiles).sort();
- const buttons = names.map(name => '<button type="button" class="profile-tile" data-action="profile-select" data-profile="' +
-  E(name) + '" aria-pressed="' + (learnProfiles.active===name) + '" aria-label="Profile ' + E(name) + '">' +
-  '<span class="profile-avatar">' + E(name) + '</span><span>Profile ' + E(name) + '</span></button>').join('');
- showModal('Study profiles','<p class="muted">Each letter saves its own Learn progress on this device.</p>' +
-  '<div class="profile-grid">' + buttons + '</div><label class="profile-letter-label" for="profile-letter">Enter a letter (A–Z)</label>' +
-  '<div class="profile-entry"><input id="profile-letter" maxlength="1" pattern="[A-Za-z]" autocapitalize="characters" autocomplete="off" placeholder="B">' +
+ const names=Object.keys(learnProfiles.profiles).sort();
+ const buttons=names.map(name=>'<div class="profile-choice"><button type="button" class="profile-tile" data-action="profile-select" data-profile="'+
+  E(name)+'" aria-pressed="'+(learnProfiles.active===name)+'" aria-label="Profile '+E(name)+'"><span class="profile-avatar">'+E(name)+
+  '</span><span>Profile '+E(name)+'</span></button><button class="small danger profile-delete" data-action="profile-delete" data-profile="'+E(name)+
+  '" aria-label="Delete profile '+E(name)+'">Delete</button></div>').join('');
+ showModal('Study profiles','<p class="muted">Each letter has its own Learn progress, practice mastery, time, attempts and session history on this device.</p>'+
+  '<div class="profile-grid">'+buttons+'</div><label class="profile-letter-label" for="profile-letter">Enter a letter (A–Z)</label>'+
+  '<div class="profile-entry"><input id="profile-letter" maxlength="1" pattern="[A-Za-z]" autocapitalize="characters" autocomplete="off" placeholder="B">'+
   '<button class="primary" data-action="profile-open">Open profile</button></div>');
 }
-
-function switchStudyProfile(value) {
- const letter = profileLetter(value);
- if (!letter) return toast('Enter one letter from A to Z.');
+function routeAfterProfileChange(previous){
+ closeCheat(false);$('#modal').close();
+ const url=new URL(location.href);url.search='';url.hash=previous==='terms'?'learn':previous==='practice'||previous==='exam'||previous==='report'?'practice':'';
+ history.replaceState({},'',url);shared=null;
+ if(previous==='terms'){restoreLearnProgress();renderTermsReview();}
+ else if(url.hash==='#practice'||url.hash==='practice')renderPractice();
+ else renderHome();
+ window.scrollTo(0,0);
+ $('[data-action=study-profiles]')?.focus({preventScroll:true});
+}
+function switchStudyProfile(value){
+ const letter=profileLetter(value);
+ if(!letter)return toast('Enter one letter from A to Z.');
+ if(letter===learnProfiles.active){$('#modal').close();return;}
+ const previous=screen;
  persistLearnProgress();
- if (!Object.hasOwn(learnProfiles.profiles,letter)) learnProfiles.profiles[letter] = {};
- learnProfiles.active = letter;
- restoreLearnProgress();
- $('#modal').close();
- renderTermsReview();
- (termsTab === 'cards' ? $('.term-flashcard') ?? $('[data-action=study-profiles]') : $('[data-action=study-profiles]'))?.focus({preventScroll:true});
+ screen='home';persist(true);clearTimeout(saveTimer);
+ if(!Object.hasOwn(learnProfiles.profiles,letter))learnProfiles.profiles[letter]={};
+ learnProfiles.active=letter;termDeckReady=false;
+ loadPracticeProfile(letter);saveProfileRegistry();
+ routeAfterProfileChange(previous);
+}
+function requestDeleteProfile(value){
+ const letter=profileLetter(value);
+ if(!letter||!Object.hasOwn(learnProfiles.profiles,letter))return;
+ showModal('Delete profile '+letter+'?','<p>This permanently removes Profile '+E(letter)+'’s Learn progress, practice attempts, mastery, time spent, and session history from this device. This cannot be undone.</p>',
+  '<button data-action="study-profiles">Cancel</button><button class="danger" data-action="confirm">Delete profile</button>');
+ modalConfirm=()=>deleteStudyProfile(letter);
+}
+function deleteStudyProfile(letter){
+ if(!Object.hasOwn(learnProfiles.profiles,letter))return;
+ const previous=screen,wasActive=learnProfiles.active===letter;
+ if(wasActive){clearTimeout(saveTimer);practiceClock=null;active=null;screen='home';termDeckReady=false;}
+ try{
+  localStorage.removeItem(PROFILE_STORAGE+letter);
+  if(letter==='A'){localStorage.removeItem(LEGACY_STORAGE);localStorage.removeItem(LEGACY_PREFS);localStorage.setItem(LEGACY_MIGRATED,'yes');}
+ }catch{if(wasActive){loadPracticeProfile(letter);routeAfterProfileChange(previous);}return toast('Could not delete this profile from browser storage.');}
+ delete learnProfiles.profiles[letter];profilePracticeCache.delete(letter);
+ if(wasActive){
+  const next=Object.keys(learnProfiles.profiles).sort()[0]||'A';
+  if(!Object.hasOwn(learnProfiles.profiles,next))learnProfiles.profiles[next]={};
+  learnProfiles.active=next;loadPracticeProfile(next);
+ }
+ if(!saveProfileRegistry())toast('Could not save the updated profile list.');
+ if(wasActive)routeAfterProfileChange(previous);else showStudyProfiles();
 }
 
 function resetTermDeck() {
+ beginLearnSession();
  termDeckReady = true;
  termDeck = filteredTerms();
  termPosition = 0;
@@ -338,7 +532,7 @@ function renderMatching(root) {
   root.innerHTML = '<p class="empty-state" role="status">No matching terms. Try another search or module.</p>';
   return;
  }
- if (!matchRound) matchRound = createMatchRound(termDeck);
+ if (!matchRound) matchRound = historyMatchRound(0);
  const round = matchRound;
  const complete = round.matched.length===round.terms.length;
  const done = complete && round.offset + round.terms.length >= termDeck.length;
@@ -375,8 +569,8 @@ function updateMatch(action,side,id) {
  }
  if (action==='match-next') {
   const offset = matchRound.offset + matchRound.terms.length;
-  if (offset >= termDeck.length) restartModulePasses(moduleRuns,termsTab,termDeck,moduleTermGroups);
-  matchRound = createMatchRound(termDeck,offset);
+  if (offset >= termDeck.length) {beginLearnSession();restartModulePasses(moduleRuns,termsTab,termDeck,moduleTermGroups);}
+  matchRound = historyMatchRound(offset>=termDeck.length?0:offset);
  }
  renderTermResults();
  const previous = action==='match-select' ? $('[data-action=match-select][data-side="' + side + '"][data-term-id="' + E(id) + '"]') : $('[data-action='+action+']');
@@ -385,10 +579,11 @@ function updateMatch(action,side,id) {
 }
 
 
-function renderTermResults() {
+function renderTermResults(saveHistory=true) {
  const root = $('#term-results');
  if (termsTab === 'match') {
   renderMatching(root);
+  if(saveHistory)captureLearnSession();
   persistLearnProgress();
   return;
  }
@@ -435,6 +630,7 @@ function renderTermResults() {
   '<p class="smalltext muted card-shortcuts"><kbd>A</kbd> / <kbd>←</kbd> Previous · <kbd>D</kbd> / <kbd>→</kbd> Next' +
   (reading?'':' · <kbd>Space</kbd> Flip') + '</p></div>';
  linkCourseTerms(root);
+ if(saveHistory)captureLearnSession();
  persistLearnProgress();
 }
 
@@ -482,6 +678,7 @@ function redrawTermCard(action) {
    termPosition--;
   }
   if (action === 'term-shuffle') {
+   beginLearnSession();
    termDeck = mixLearnItems(termDeck);
    termPosition = 0;
    matchRound = null;
@@ -752,7 +949,7 @@ document.addEventListener('input',e=>{
  if (screen === 'terms' && e.target.id === 'term-search') {
   termQuery = e.target.value;
   resetTermDeck();
-  renderTermResults();
+  renderTermResults(false);
  }
  if (screen === 'exam' && e.target.matches('[data-field]')) saveSetupEntry(e.target.dataset.field, e.target.value);
 });
@@ -768,7 +965,7 @@ document.addEventListener('click',async e=>{const b=e.target.closest('[data-acti
   try { localStorage.setItem(BOTTOM_UP, bottomUp ? 'on' : 'off'); } catch {}
   if (termDeckReady) {
    termRevealed = false;
-   if (screen === 'terms') renderTermResults();
+   if (screen === 'terms') {beginLearnSession();renderTermResults();}
    else persistLearnProgress();
   }
   break;
@@ -777,7 +974,7 @@ document.addEventListener('click',async e=>{const b=e.target.closest('[data-acti
  case'terms-review':openTermsReview();break;
  case'terms-tab':{
   if (!LEARN_TABS.includes(b.dataset.tab)) break;
-  termsTab=b.dataset.tab;
+  if(termsTab!==b.dataset.tab){beginLearnSession();termsTab=b.dataset.tab;}
   renderTermsReview();
   (termsTab === 'cards' ? $('.term-flashcard') ?? $('[data-action=terms-tab][aria-pressed=true]') : $('[data-action=terms-tab][aria-pressed=true]'))?.focus({preventScroll:true});
   break;
@@ -785,6 +982,9 @@ document.addEventListener('click',async e=>{const b=e.target.closest('[data-acti
  case'term-flip':case'term-next':case'term-previous':case'term-shuffle':redrawTermCard(a);break;
  case'study-profiles':showStudyProfiles();break;
  case'profile-select':switchStudyProfile(b.dataset.profile);break;
+ case'profile-delete':requestDeleteProfile(b.dataset.profile);break;
+ case'history-view':showSessionHistory(b.dataset.kind,b.dataset.id);break;
+ case'history-replay':replaySession(b.dataset.kind,b.dataset.id);break;
  case'profile-open':switchStudyProfile($('#profile-letter').value);break;
  case'match-select':case'match-hint':case'match-next':case'match-clear':updateMatch(a,b.dataset.side,b.dataset.termId);break;
  case'learn-restart':restartLearnPass();break;
@@ -892,8 +1092,8 @@ window.addEventListener('beforeunload',()=>persist(true));setInterval(updateTime
 // Original, lightweight PRISM-inspired cursor lens. No WebGL loop or external assets.
 function initPrismButtonHover(){
  const motion=matchMedia('(hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference)');
- let layer,circle,target,frame=0,lastEvent;
- const resetTarget=()=>{if(target){target.style.removeProperty('--prism-x');target.style.removeProperty('--prism-y');target=null;}};
+ let layer,circle,target,frame=0,lastEvent,lastPoint=null;
+ const resetTarget=()=>{lastPoint=null;if(target){target.style.removeProperty('--prism-x');target.style.removeProperty('--prism-y');target=null;}};
  const hide=()=>{if(frame)cancelAnimationFrame(frame);frame=0;lastEvent=null;resetTarget();layer?.classList.remove('is-active');};
  const update=()=>{
   frame=0;const ev=lastEvent;
@@ -916,6 +1116,11 @@ function initPrismButtonHover(){
   layer.style.width=rect.width+'px';layer.style.height=rect.height+'px';
   layer.style.borderRadius=getComputedStyle(button).borderRadius;
   circle.style.left=x+'px';circle.style.top=y+'px';
+  const speed=lastPoint?Math.min(1,Math.hypot(ev.clientX-lastPoint.x,ev.clientY-lastPoint.y)/28):0;
+  const horizontal=Math.abs(x/rect.width-.5),vertical=Math.abs(y/rect.height-.5);
+  circle.style.setProperty('--lens-width',(32+speed*11+horizontal*7).toFixed(1)+'px');
+  circle.style.setProperty('--lens-height',(31+speed*5+vertical*8).toFixed(1)+'px');
+  lastPoint={x:ev.clientX,y:ev.clientY};
   layer.classList.add('is-active');
  };
  document.addEventListener('pointermove',ev=>{
