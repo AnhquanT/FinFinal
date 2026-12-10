@@ -894,7 +894,7 @@ function initPrismButtonHover(){
  const motion=matchMedia('(hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference)');
  let layer,circle,target,frame=0,lastEvent;
  const resetTarget=()=>{if(target){target.style.removeProperty('--prism-x');target.style.removeProperty('--prism-y');target=null;}};
- const hide=()=>{resetTarget();layer?.classList.remove('is-active');};
+ const hide=()=>{if(frame)cancelAnimationFrame(frame);frame=0;lastEvent=null;resetTarget();layer?.classList.remove('is-active');};
  const update=()=>{
   frame=0;const ev=lastEvent;
   if(!motion.matches||!ev||ev.pointerType==='touch')return hide();
@@ -923,6 +923,7 @@ function initPrismButtonHover(){
   lastEvent=ev;
   if(!frame)frame=requestAnimationFrame(update);
  },{passive:true});
+ document.addEventListener('pointerdown',hide,{passive:true});
  document.addEventListener('pointerout',ev=>{
   if(!ev.relatedTarget||!ev.relatedTarget.closest?.('button:not(:disabled):not(.term-link)'))hide();
  },{passive:true});
