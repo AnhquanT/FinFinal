@@ -67,7 +67,20 @@ function trackPracticeTime(now=Date.now()){
  const q=screen==='exam'&&active&&!active.finished&&document.visibilityState!=='hidden'?current():null;
  practiceClock=q?{entry:practiceEntry(db.practiceProgress,active,q),at:now}:null;
 }
-function quickCount(){return quickSetupSlots(practiceModule).length?quickMCQPreference:5;}
+function canMixQuickQuestions(){return quickSetupSlots(practiceModule).length>0;}
+function quickCount(){return canMixQuickQuestions()?quickMCQPreference:5;}
+function quickMixDescription(){
+ const count=quickCount();
+ return count+' multiple choice · '+(5-count)+' written setup'+(5-count===1?'':'s')+
+  (canMixQuickQuestions()?'':' · No written setups in this module.');
+}
+function setQuickMix(value){
+ if(!canMixQuickQuestions())return;
+ const count=Number(value);
+ if(!Number.isInteger(count)||count<1||count>5)return;
+ if(quickMCQPreference!==count){quickMCQPreference=count;savePracticePreferences();}
+ updateQuickMix();
+}
 function freshModuleExam(){
  const ex=makeExam(newSeed());
  if(practiceModule){ex.questions=ex.questions.filter(q=>q.topic===practiceModule);ex.only=ex.questions.map(q=>q.index);ex.title=TOPICS[practiceModule].title+' practice';}
@@ -84,23 +97,25 @@ function practiceScopePanel(){
  const mastery=info.mastery===null?'Not assessed':info.mastery+'%';
  return '<section class="card glass-card practice-scope" aria-labelledby="practice-scope-title"><div class="practice-scope-select"><div class="eyebrow">Practice scope</div><h2 id="practice-scope-title">Choose a module</h2>'+
   '<label for="practice-module" class="visually-hidden">Practice module</label><select id="practice-module" class="reference-jump">'+
-  '<option value=""'+(!practiceModule?' selected':'')+'>All modules</option>'+Object.entries(TOPICS).map(([id,t])=>'<option value="'+E(id)+'"'+(practiceModule===id?' selected':'')+'>'+t.module+'. '+E(t.title)+'</option>').join('')+
+  '<option value=""'+(!practiceModule?' selected':'')+'>All modules</option>'+Object.entries(TOPICS).map(([id,t])=>'<option value="'+E(id)+'"'+(practiceModule===id?' selected':'')+'>'+t.module+'. '+E(t.title)+(quickSetupSlots(id).length?'':' · MCQ only')+'</option>').join('')+
   '</select><p class="smalltext muted">Applies to new practice sets; shared and saved sets stay unchanged.</p></div>'+
   '<div class="practice-progress-metrics" aria-label="'+E(label)+' progress"><div class="practice-progress-item"><div class="practice-progress-label"><span>Mastery</span><strong>'+mastery+'</strong></div><div class="practice-meter" role="progressbar" aria-label="Unassisted first-check points" aria-valuemin="0" aria-valuemax="100" aria-valuenow="'+(info.mastery??0)+'"><span style="width:'+(info.mastery??0)+'%"></span></div><p class="smalltext muted">'+info.graded+' graded question'+(info.graded===1?'':'s')+' · First-check points without help</p></div>'+
   '<div class="practice-progress-item"><div class="practice-progress-label"><span>Time spent</span><strong>'+formatPracticeTime(info.ms)+'</strong></div><div class="practice-meter time-meter" role="progressbar" aria-label="Share of total practice time" aria-valuemin="0" aria-valuemax="100" aria-valuenow="'+info.timeShare+'"><span style="width:'+info.timeShare+'%"></span></div><p class="smalltext muted">'+(practiceModule?info.timeShare+'% of all practice time':'Total active practice time')+'</p></div></div>'+
   '<details class="practice-metric-help"><summary>How progress is measured</summary><p>Mastery is the percentage of points earned on first checks or submitted answers, with hints or revealed answers counted as assisted (zero mastery points). Time counts while a question is open in a visible tab. Prior first checks are included; time tracking starts with this update.</p></details></section>';
 }
 function quickMixMarkup(){
- const count=quickCount(),available=quickSetupSlots(practiceModule).length>0;
- return '<div class="quick-mix"><div class="quick-mix-label"><label for="quick-mcq">Multiple-choice questions</label><output id="quick-mix-value" for="quick-mcq">'+count+' / 5</output></div>'+
- '<input id="quick-mcq" type="range" min="1" max="5" step="1" value="'+count+'"'+(available?'':' disabled')+' aria-describedby="quick-mix-summary">'+
- '<div class="quick-mix-ticks" aria-hidden="true"><span>1</span><span>2</span><span>3</span><span>4</span><span>5</span></div>'+
- '<p class="smalltext muted" id="quick-mix-summary">'+count+' multiple choice · '+(5-count)+' written setups'+(available?'':' · This module has no written setup templates.')+'</p></div>';
+ const count=quickCount(),available=canMixQuickQuestions(),disabled=available?'':' disabled';
+ return '<div class="quick-mix'+(available?'':' quick-mix-unavailable')+'"><div class="quick-mix-label"><label for="quick-mcq">Multiple-choice questions</label><output id="quick-mix-value" for="quick-mcq">'+count+' / 5</output></div>'+
+ '<input id="quick-mcq" type="range" min="1" max="5" step="1" value="'+count+'"'+disabled+' aria-valuetext="'+E(quickMixDescription())+'" aria-describedby="quick-mix-summary">'+
+ '<div class="quick-mix-ticks" role="group" aria-label="Choose multiple-choice count">'+[1,2,3,4,5].map(n=>'<button class="quick-mix-tick" type="button" data-action="quick-mix-count" data-value="'+n+'" aria-label="'+n+' multiple choice out of 5" aria-pressed="'+(count===n)+'"'+disabled+'>'+n+'</button>').join('')+'</div>'+
+ '<p class="smalltext muted" id="quick-mix-summary">'+E(quickMixDescription())+'</p></div>';
 }
 function updateQuickMix(){
- const count=quickCount(),value=$('#quick-mix-value'),summary=$('#quick-mix-summary');
+ const count=quickCount(),value=$('#quick-mix-value'),summary=$('#quick-mix-summary'),slider=$('#quick-mcq');
  if(value)value.textContent=count+' / 5';
- if(summary)summary.textContent=count+' multiple choice · '+(5-count)+' written setups'+(quickSetupSlots(practiceModule).length?'':' · This module has no written setup templates.');
+ if(summary)summary.textContent=quickMixDescription();
+ if(slider){slider.value=String(count);slider.setAttribute('aria-valuetext',quickMixDescription());}
+ document.querySelectorAll('[data-action="quick-mix-count"]').forEach(button=>button.setAttribute('aria-pressed',String(Number(button.dataset.value)===count)));
 }
 const SETUP_FORMAT = 'exam-studio.setup-format';
 let setupFormat = 'typed';
@@ -947,7 +962,7 @@ function saveSetupEntry(id, value) {
 }
 
 document.addEventListener('input',e=>{
- if(screen==='practice'&&e.target.id==='quick-mcq'&&quickSetupSlots(practiceModule).length){quickMCQPreference=Math.max(1,Math.min(5,Number(e.target.value)||3));savePracticePreferences();updateQuickMix();return;}
+ if(screen==='practice'&&e.target.id==='quick-mcq'){setQuickMix(e.target.value);return;}
  if (screen === 'terms' && e.target.id === 'term-search') {
   termQuery = e.target.value;
   resetTermDeck();
@@ -955,7 +970,7 @@ document.addEventListener('input',e=>{
  }
  if (screen === 'exam' && e.target.matches('[data-field]')) saveSetupEntry(e.target.dataset.field, e.target.value);
 });
-document.addEventListener('change',e=>{if(screen==='practice'&&e.target.id==='practice-module'){practiceModule=Object.hasOwn(TOPICS,e.target.value)?e.target.value:'';savePracticePreferences();renderPractice();$('#practice-module')?.focus({preventScroll:true});return;}if(screen==='terms'&&e.target.id==='term-module'){termModule=e.target.value;resetTermDeck();renderTermResults();return;}if(e.target.name==='choice'&&screen==='exam'){const a=response(current());a.answers.choice=e.target.value;a.dirty=true;persist();renderExam();}if(e.target.id==='cheat-jump')jumpToFormula(e.target.value);});
+document.addEventListener('change',e=>{if(screen==='practice'&&e.target.id==='quick-mcq'){setQuickMix(e.target.value);return;}if(screen==='practice'&&e.target.id==='practice-module'){practiceModule=Object.hasOwn(TOPICS,e.target.value)?e.target.value:'';savePracticePreferences();renderPractice();$('#practice-module')?.focus({preventScroll:true});return;}if(screen==='terms'&&e.target.id==='term-module'){termModule=e.target.value;resetTermDeck();renderTermResults();return;}if(e.target.name==='choice'&&screen==='exam'){const a=response(current());a.answers.choice=e.target.value;a.dirty=true;persist();renderExam();}if(e.target.id==='cheat-jump')jumpToFormula(e.target.value);});
 document.addEventListener('click',async e=>{const b=e.target.closest('[data-action]');if(!b||b.disabled)return;const a=b.dataset.action;try{switch(a){
  case'home':goHome();break;
  case'toggle-bottom-up':{
@@ -995,6 +1010,7 @@ document.addEventListener('click',async e=>{const b=e.target.closest('[data-acti
  case'theme':{const t=document.documentElement.dataset.theme==='dark'?'light':'dark';document.documentElement.dataset.theme=t;b.setAttribute('aria-pressed',String(t==='dark'));try{localStorage.setItem('exam-studio.theme',t);}catch{}break;}
  case'mode':homeMode=b.dataset.mode;renderPractice();break;
  case'start':startAttempt(shared||freshModuleExam(),!shared&&practiceModule?'practice':homeMode);break;
+ case'quick-mix-count':if(screen==='practice')setQuickMix(b.dataset.value);break;
  case'quick-start':startAttempt(makeQuickExam(newConfiguredQuickSeed(practiceModule,quickCount())),'practice');break;
  case'seed-start':{const val=$('#seed-input').value.trim();if(!/^[a-z0-9-]{1,40}$/i.test(val))return toast('Use an exam code containing letters, numbers, or hyphens.');startAttempt(/^QS5?-/i.test(val)?makeQuickExam(val):makeExam(val));break;}
  case'topic-start':{const id=$('#topic-select').value,ex=makeExam(newSeed());ex.only=ex.questions.filter(q=>q.topic===id).map(q=>q.index);ex.questions=ex.questions.filter(q=>q.topic===id);ex.title=TOPICS[id].title+' practice';startAttempt(ex,'practice');break;}
