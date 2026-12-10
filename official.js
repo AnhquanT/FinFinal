@@ -443,8 +443,22 @@ function officialWritten(){
  written.push(officialTimeline('IRR'),officialTimeline('NPV'));
  return written.map((q,i)=>({...q,id:'q'+(31+i),index:30+i,officialNumber:i+1,official:true,setupOnly:true,points:10}));
 }
+// Section identity is derived from the saved question set, so existing shared URLs
+// and focused retries continue to work without a new profile or storage schema.
+export function officialSectionName(questions){
+ if(questions.length&&questions.every(q=>q.type==='mcq'))return 'Multiple choice';
+ if(questions.length&&questions.every(q=>q.type!=='mcq'))return 'Written setups';
+ return 'Full exam';
+}
+export function makeOfficialSection(part){
+ if(part!=='mcq'&&part!=='written')throw Error('Choose an official exam section.');
+ const indices=part==='mcq'?Array.from({length:30},(_,i)=>i):Array.from({length:15},(_,i)=>i+30);
+ return makeOfficialExam(indices);
+}
 export function makeOfficialExam(only=null){
  const questions=officialConcepts.map(([topic,stem,choices,correct,explanation,hint],i)=>({id:'q'+(i+1),index:i,officialNumber:i+1,official:true,setupOnly:true,type:'mcq',topic:'m'+topic,points:5,title:choices.length===2?'True or false':'Multiple choice',stem,options:choices.map((text,j)=>({id:'o'+j,text,correct:j===correct,why:explanation})),explanation,hints:[hint],source:officialSource(String(i<6?1:i<12?2:i<18?3:i<23?4:i<27?5:6)),...(i===23?{officialTables:[{headers:['Year','Project A cash flow','Project B cash flow'],rows:[[0,'−$100,000','−$90,000'],[1,'$20,000','$10,000'],[2,'$30,000','$10,000'],[3,'$30,000','$60,000'],[4,'$45,000','$75,000']]},{headers:['','A · 8%','B · 8%','A · 10%','B · 10%'],rows:[['WACC','8.0%','8.0%','10.0%','10.0%'],['NPV','$1,130','$30,590','−$3,750','$23,660'],['IRR','8.4%','18.4%','8.4%','18.4%']]}]}:{})}));
  questions.push(...officialWritten());
- return {schema:1,course:COURSE.id,version:COURSE.version,seed:officialSeed,kind:'official',title:only?'Official final · focused review':'Official practice final · Fall 2026',overrides:{},only,questions:only?questions.filter(q=>only.includes(q.index)):questions};
+ const selected=only?questions.filter(q=>only.includes(q.index)):questions;
+ const section=officialSectionName(selected);
+ return {schema:1,course:COURSE.id,version:COURSE.version,seed:officialSeed,kind:'official',title:only?'Official final · '+(section==='Full exam'?'Focused review':section):'Official practice final · Fall 2026',overrides:{},only,questions:selected};
 }

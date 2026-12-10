@@ -586,3 +586,18 @@
 .formula-expression .formula-token,.field-setup-line .formula-token{white-space:nowrap}
 .setup-format{flex-wrap:wrap}
 @media(max-width:720px){.official-final-card{flex-direction:column;align-items:stretch;padding:18px;gap:16px}.official-final-actions{flex-direction:row;flex-wrap:wrap}.official-final-actions button{flex:1 1 140px}.formula-palette{padding:10px}.formula-palette-grid{grid-template-columns:repeat(auto-fill,minmax(82px,1fr))}.formula-drop-zone{top:auto;position:static}.formula-token{padding:2px 5px}.formula-coach{padding:12px}}
+
+/* The two official sections are first-class session choices. */
+.official-final-card{display:grid;grid-template-columns:minmax(0,1fr);align-items:stretch;gap:17px}
+.official-part-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.official-part-option{width:100%;min-width:0;display:flex;align-items:center;justify-content:flex-start;text-align:left;gap:13px;padding:17px;border:1px solid var(--border);border-radius:14px;background:var(--card);color:var(--ink);white-space:normal;transition:border-color .15s,background .15s}
+.official-part-option:hover,.official-part-option:focus-visible{border-color:var(--accent);background:var(--accent-pale)}
+.official-part-icon{width:40px;height:40px;display:grid;place-items:center;flex-shrink:0;border-radius:10px;background:var(--accent-pale);color:var(--accent)}
+.official-part-icon .icon{width:21px;height:21px}
+.official-part-copy{display:grid;gap:4px;min-width:0;flex:1;line-height:1.35}
+.official-part-copy strong{font-size:1rem;font-weight:650}
+.official-part-copy small{font-size:.77rem;color:var(--muted)}
+.official-part-arrow{font-size:1.1rem;flex:none;color:var(--muted)}
+.official-full-actions{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding-top:13px;border-top:1px solid var(--border)}
+.official-full-actions .official-final-actions{flex-direction:row;flex-wrap:wrap;gap:8px}
+@media(max-width:600px){.official-part-grid{grid-template-columns:1fr;gap:9px}.official-part-option{padding:13px}.official-full-actions{align-items:start;flex-direction:column;gap:8px}.official-full-actions .official-final-actions{width:100%}.official-full-actions .official-final-actions button{flex:1 1 auto}}
