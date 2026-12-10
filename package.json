@@ -1,1 +1,0 @@
-{"name":"exam-studio-finance","version":"1.0.0","private":true,"type":"module","scripts":{"test":"node build-portable.mjs && node --test qa/engine.test.mjs qa/ui.test.mjs","start":"node dev-server.mjs"}}
