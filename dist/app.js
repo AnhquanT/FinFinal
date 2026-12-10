@@ -8,6 +8,7 @@ import {TERMS,matchesTerm,linkCourseTerms} from './terms.js?v=2-terms';
 import {questionHints,studyStem,setupValue,setupReason,setupConclusion,fieldOperationClue} from './question-coaching.js?v=2-terms';
 import {setupChoiceLists} from './setup-choices.js?v=2-choices';
 import {guidedPrompt,studyExample} from './bottom-up.js?v=2-guided';
+import {termExample} from './term-examples.js?v=2-menu';
 
 const $=s=>document.querySelector(s),E=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const icon=(name)=>`<svg class="icon" viewBox="0 0 24 24" aria-hidden="true">${({book:'<path d="M4 4h12a4 4 0 0 1 4 4v13H7a3 3 0 0 1-3-3V4Z"/><path d="M4 17h16M9 8h6M9 12h4"/>',sun:'<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5 19 19M5 19l1.5-1.5M17.5 6.5 19 5"/>',close:'<path d="m6 6 12 12M6 18 18 6"/>',hint:'<path d="M9 18h6M10 21h4M8.5 14.5a6 6 0 1 1 7 0c-1 .7-1.5 1.5-1.5 3.5h-4c0-2-.5-2.8-1.5-3.5Z"/>',check:'<path d="m5 12 4 4L19 6"/>',flag:'<path d="M5 21V3h13l-3 5 3 5H5"/>',grid:'<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>',share:'<path d="M12 16V3m-4 4 4-4 4 4M5 12v8h14v-8"/>',home:'<path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1V10Z"/>',clock:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>'})[name]||''}</svg>`;
@@ -39,35 +40,76 @@ function header(exam=false){
  const cheatButton = `<button class="small" data-action="cheat" aria-label="Cheat sheet" aria-controls="reference" aria-expanded="${cheatOpen}">${icon('book')}<span class="button-text">Cheat sheet</span></button>`;
  const actions = exam
   ? `<span id="timer" class="timer smalltext"></span>${cheatButton}<button class="small" data-action="finish"><span>Finish<span class="wide-label"> & review</span></span></button>`
-  : `<button class="small" data-action="notebook" aria-label="Mistake notebook">${icon('book')}<span class="button-text">Mistake notebook</span></button>${cheatButton}`;
+  : `${screen==='practice'||screen==='report'?`<button class="small" data-action="notebook" aria-label="Mistake notebook">${icon('book')}<span class="button-text">Mistake notebook</span></button>`:''}${cheatButton}`;
  return `<header class="topbar"><button class="brand" data-action="home" aria-label="Exam Studio home"><img src="./icon.svg" alt=""><span>Exam Studio<small>BUS1 170 · FINANCE FINAL</small></span></button><div class="top-actions">${actions}<button class="iconbtn ghost" data-action="theme" aria-label="Toggle light or dark mode" title="Toggle light or dark mode" aria-pressed="${document.documentElement.dataset.theme==='dark'}">${icon('sun')}</button></div></header>`;
 }
 function date(t){return new Date(t).toLocaleDateString(undefined,{month:'short',day:'numeric'})+' · '+new Date(t).toLocaleTimeString(undefined,{hour:'numeric',minute:'2-digit'});}
-function studyPreference() {
+function studyPreference(description='Study from concrete examples and build up to the concept.') {
  return '<div class="study-preference"><div><strong id="study-layout-label">Bottom-up learning</strong>' +
-  '<p class="smalltext muted" id="study-layout-description">Start with details and a small example, then try the question and connect it to the rule. For Practice and Quick Study.</p></div>' +
+  '<p class="smalltext muted" id="study-layout-description">' + E(description) + '</p></div>' +
   '<button type="button" class="small study-switch" role="switch" data-action="toggle-bottom-up" aria-labelledby="study-layout-label" aria-describedby="study-layout-description" aria-checked="' + bottomUp + '">' +
   '<span class="study-switch-track" aria-hidden="true"></span><span data-study-layout-state aria-hidden="true">' + (bottomUp ? 'On' : 'Off') + '</span></button></div>';
 }
 
+function sectionHeading(name, description) {
+ return '<div class="section-heading"><div><button class="small" data-action="home">' + icon('home') + 'Home</button>' +
+  '<h1>' + E(name) + '</h1><p class="muted">' + E(description) + '</p></div>' +
+  studyPreference(name === 'Learn' ? 'Recall terms from concrete examples first.' : 'Use a worked example and break each practice question into steps.') + '</div>';
+}
+
 function renderHome(){
- screen='home';$('#floating').innerHTML='';
+ screen = 'home';
+ $('#floating').innerHTML = '';
+ $('#app').innerHTML = header() + `<main id="main" class="wrap start-menu">
+  <div class="menu-preference">${studyPreference()}</div>
+  <section class="hero hero-prism menu-hero" data-prism>
+   <div class="hero-copy"><h1>Ready to study?</h1><p>Choose how you want to prepare for your finance final.</p></div>
+   ${prismMarkup()}
+  </section>
+  <div class="mode-tiles">
+   <button class="card glass-card mode-tile" data-action="terms-review">
+    <span class="feature-icon">${icon('book')}</span><span class="mode-name">Learn</span>
+    <span class="mode-description">Review ${TERMS.length} terms with flashcards and examples.</span>
+    <span class="mode-open">Open Learn <span aria-hidden="true">→</span></span>
+   </button>
+   <button class="card glass-card mode-tile" data-action="open-practice">
+    <span class="feature-icon">${icon('grid')}</span><span class="mode-name">Practice</span>
+    <span class="mode-description">Try questions, written setups, and mock exams.</span>
+    <span class="mode-open">Open Practice <span aria-hidden="true">→</span></span>
+   </button>
+  </div>
+  <div class="menu-footer"><p class="smalltext muted">Based on the 107-page final review.</p><button class="small" data-action="share-home">${icon('share')}Share fresh session</button></div>
+ </main>`;
+ linkCourseTerms($('#app'));
+ initLanding();
+}
+
+function openPractice(){
+ closeCheat(false);
+ persist(true);
+ const url = new URL(location.href);
+ if (!shared) { url.search = ''; url.hash = 'practice'; }
+ history.replaceState({}, '', url);
+ renderPractice();
+ window.scrollTo(0, 0);
+}
+
+function renderPractice(){
+ screen='practice';$('#floating').innerHTML='';
  const unfinished=db.attempts.find(a=>!a.finished),recent=db.attempts.filter(a=>a.finished).slice(0,4),isQuick=shared?.kind==='quick';
- $('#app').innerHTML=header()+`<main id="main" class="wrap main-home">
- <section class="hero hero-prism" data-prism><div class="hero-copy"><div class="eyebrow"><span class="live-dot"></span>Your final. Your pace.</div><h1>One more round.<br><span>Make it click.</span></h1><p>Practice the way your finance final is built. Get the reasoning behind every answer and know what to study next.</p><div class="hero-tags"><span>Private on your device</span><span>Built from your 107-page review</span></div></div>${prismMarkup()}</section>
+ $('#app').innerHTML=header()+`<main id="main" class="wrap main-home practice-page">
+ ${sectionHeading('Practice','Choose a full exam, a five-question session, or one topic.')}
  ${shared?`<div class="notice shared-notice"><strong>Shared ${isQuick?'Quick Study':'exam'} ${E(shared.seed)} is ready.</strong> Try the same ${shared.questions.length} questions. Your answers stay separate.</div>`:''}
  <div class="home-grid"><section class="card start-card glass-card landing-reveal"><div class="card-title"><div><div class="eyebrow">${isQuick?'Shared Quick Study':shared?.only?'Focused review':'Full practice final'}</div><h2 style="margin-top:8px">Ready when you are.</h2></div><span class="chip">V2</span></div>
  <p class="muted">${isQuick?'A short mix of conceptual questions and written setups, with hints and instant feedback.':"30 conceptual questions and 15 written setups, modeled on your professor's exam."}</p>
  <div class="metric-row"><div class="metric"><strong>${shared?.questions.length||45}</strong><span>questions</span></div><div class="metric"><strong>${shared?shared.questions.reduce((n,q)=>n+q.points,0):300}</strong><span>points</span></div><div class="metric"><strong>${shared?new Set(shared.questions.map(q=>q.topic)).size:14}</strong><span>modules covered</span></div></div>
  ${isQuick?'<div class="quick-mode-note">Untimed · Hints and checks as you go</div>':`<div class="segmented" role="group" aria-label="Practice mode"><button data-action="mode" data-mode="practice" class="${homeMode==='practice'?'active':''}" aria-pressed="${homeMode==='practice'}">Practice<span>Hints and checks as you go</span></button><button data-action="mode" data-mode="exam" class="${homeMode==='exam'?'active':''}" aria-pressed="${homeMode==='exam'}">Exam<span>120 minutes, review at the end</span></button></div>`}
- ${studyPreference()}
  <div class="landing-actions"><button class="primary" data-action="start">${shared?'Start this '+(isQuick?'Quick Study':'exam'):'Generate a fresh exam'}</button><button data-action="share-home">${icon('share')}Share fresh session</button></div><div class="home-foot">${icon('check')}<span>No login. Generated and graded on your device.</span></div>
  <details class="seed-details"><summary>Have an exam code?</summary><div class="seed-entry"><input id="seed-input" aria-label="Exam code" placeholder="Full exam or QS5-AB12-CD34" maxlength="40" autocapitalize="characters" spellcheck="false"><button data-action="seed-start">Open set</button></div><p class="smalltext muted code-help">New Quick Study codes start with QS5-. Previous QS- and full exam codes still work.</p></details>
  <div class="source-note">Content comes from the <strong>107-page final review</strong>. Explanations point back to its pages. <button class="linkbtn" data-action="coverage">See coverage</button></div></section>
  <aside class="stack home-aside"><section class="card quick-card glass-card landing-reveal"><div class="quick-card-heading"><span class="feature-icon">${icon('clock')}</span><span class="chip">A shorter round</span></div><div class="eyebrow">Quick Study</div><h2>Five questions. <br>Fresh every time.</h2><p class="muted">1–3 conceptual questions, with the rest written setups. No calculations required. Get hints, check each answer, and finish with a personal study report.</p><button class="primary wide" data-action="quick-start">Start 5 questions <span aria-hidden="true">↗</span></button><p class="quick-code">Your own shareable <code>QS5-XXXX-XXXX</code> set.</p></section>
  ${unfinished?`<section class="card action-card landing-reveal"><span class="eyebrow">Pick up where you left off</span><h3 style="margin-top:8px">${unfinished.exam.kind==='quick'?'Quick Study':'Exam'} ${E(unfinished.exam.seed)}</h3><p>${summarize(unfinished.exam,unfinished.responses).answered} of ${unfinished.exam.questions.length} questions attempted. Inputs and flags are saved.</p><button data-action="resume" data-id="${E(unfinished.id)}">Resume attempt</button></section>`:''}
  <section class="card action-card landing-reveal"><span class="eyebrow">Work on a weak spot</span><h3 style="margin-top:8px">Focus on one topic</h3><p>A short set from the same review, with immediate feedback.</p><select id="topic-select" class="reference-jump" aria-label="Choose topic">${Object.entries(TOPICS).map(([id,t])=>`<option value="${id}">${t.module}. ${E(t.title)}</option>`).join('')}</select><button style="margin-top:14px" data-action="topic-start">Start topic practice</button></section>
- <section class="card action-card landing-reveal"><h3>Terms Review</h3><p>Use flashcards or search the glossary. Definitions point back to the final review pages.</p><button data-action="terms-review">Review terms</button></section>
  </aside></div>
  <section class="home-bottom card landing-reveal"><div class="row between"><div><span class="eyebrow">Your attempts</span><h2 style="margin-top:7px">A record of your progress</h2></div><button class="small" data-action="notebook">Mistake notebook</button></div>${recent.length?`<div class="history-list">${recent.map(a=>{const t=summarize(a.exam,a.responses);return`<div class="history-item"><div><strong>${a.exam.kind==='quick'?'Quick Study':'Exam'} ${E(a.exam.seed)}</strong><p>${date(a.finishedAt)} · ${fmt(t.score,1)}/${t.max} · ${a.mode==='exam'?'Exam':'Practice'}</p></div><button class="small" data-action="report-history" data-id="${E(a.id)}">View report</button></div>`;}).join('')}</div>`:'<p class="muted" style="margin-top:16px">Completed attempts and study reports will appear here.</p>'}</section>
  <section class="home-bottom card transfer-card landing-reveal"><div><h3>Your practice, wherever you study</h3><p class="muted">Share an exact-set link. Move your answers and reports between devices with a backup.</p><p class="smalltext muted">After one online load, this app works offline in supported browsers.</p></div><div class="row"><button class="small" data-action="import">Import backup</button><button class="small" data-action="export-all">Export progress</button></div></section><p class="footer-note">BUS1 170 · ${BANK.length} question templates + generated written problems · No accounts or analytics</p></main>`;
@@ -78,6 +120,7 @@ let termsTab = 'cards';
 let termModule = '';
 let termQuery = '';
 let termDeck = [];
+let termDeckReady = false;
 let termPosition = 0;
 let termRevealed = false;
 
@@ -97,6 +140,7 @@ function termReference(term) {
 }
 
 function resetTermDeck() {
+ termDeckReady = true;
  termDeck = TERMS.filter(term => (!termModule || term.topic === termModule) && matchesTerm(term, termQuery));
  termPosition = 0;
  termRevealed = false;
@@ -118,14 +162,24 @@ function renderTermResults() {
   root.innerHTML = '<p class="empty-state" role="status">No matching terms. Try a shorter search or choose all modules.</p>';
   return;
  }
- root.innerHTML = '<article class="card term-flashcard" data-glossary-id="' + E(term.id) + '" aria-label="Review flashcard">' +
-  '<p class="smalltext muted term-progress">Card ' + (termPosition + 1) + ' of ' + termDeck.length + ' · ' + E(termReference(term)) + '</p>' +
-  '<h2 data-skip-terms>' + E(term.name) + '</h2><div id="flash-definition" class="flash-definition" aria-live="polite">' +
-  (termRevealed ? '<p>' + E(term.definition) + '</p>' : '<p class="muted">Recall the meaning, then show the definition.</p>') +
+ const front = bottomUp
+  ? '<p class="term-front-label">Example</p><p class="term-example">' + E(termExample(term)) + '</p>'
+  : '<p class="term-front-label">Term</p><h2 data-skip-terms>' + E(term.name) + '</h2>';
+ const revealPrompt = bottomUp ? 'Which finance term describes this situation?' : 'Recall the meaning, then show the definition.';
+ const revealLabel = bottomUp ? 'Show term' : 'Show definition';
+ const revealed = (bottomUp ? '<h2>' + E(term.name) + '</h2>' : '') +
+  '<p>' + E(term.definition) + '</p>';
+ root.innerHTML = '<article class="card glass-card term-flashcard" data-glossary-id="' + E(term.id) + '" aria-label="Review flashcard">' +
+  '<div class="term-progress-row"><p class="smalltext muted term-progress">Card ' + (termPosition + 1) + ' of ' + termDeck.length + '</p>' +
+  '<p class="smalltext muted">' + E(termReference(term)) + '</p></div>' +
+  '<div class="term-progress-track" role="progressbar" aria-label="Position in flashcards" aria-valuemin="0" aria-valuemax="' + termDeck.length + '" aria-valuenow="' + (termPosition + 1) + '">' +
+  '<span style="width:' + ((termPosition + 1) / termDeck.length * 100).toFixed(2) + '%"></span></div>' +
+  '<div class="term-front">' + front + '</div><div id="flash-definition" class="flash-definition" aria-live="polite">' +
+  (termRevealed ? '<div class="term-reveal">' + revealed + '</div>' : '<p class="muted">' + E(revealPrompt) + '</p>') +
   '</div><div class="term-card-actions">' +
   '<button data-action="term-previous" ' + (termPosition === 0 ? 'disabled' : '') + '>Previous</button>' +
   '<button class="primary" data-action="term-flip" aria-controls="flash-definition" aria-expanded="' + termRevealed + '">' +
-  (termRevealed ? 'Hide definition' : 'Show definition') + '</button>' +
+  (termRevealed ? 'Hide answer' : revealLabel) + '</button>' +
   '<button data-action="term-next" ' + (termPosition + 1 === termDeck.length ? 'disabled' : '') + '>Next</button></div></article>' +
   '<button class="small terms-shuffle" data-action="term-shuffle" ' + (termDeck.length < 2 ? 'disabled' : '') + '>Shuffle cards</button>';
  linkCourseTerms(root);
@@ -137,8 +191,7 @@ function renderTermsReview() {
  const moduleOptions = Object.entries(TOPICS).map(([id, topic]) => '<option value="' + E(id) + '"' +
   (id === termModule ? ' selected' : '') + '>' + topic.module + '. ' + E(topic.title) + '</option>').join('');
  $('#app').innerHTML = header() + '<main id="main" class="wrap terms-review">' +
-  '<button class="small" data-action="home">' + icon('home') + 'Home</button><h1>Terms Review</h1>' +
-  '<p class="muted">Practice the terms from all 14 modules of the 107-page final review.</p>' +
+  sectionHeading('Learn','Study terms with flashcards. Search any word, abbreviation, or module.') +
   '<div class="term-controls"><div class="segmented term-mode" role="group" aria-label="Terms review format">' +
   ['cards', 'glossary'].map(tab => '<button data-action="terms-tab" data-tab="' + tab +
    '" aria-pressed="' + (termsTab === tab) + '">' + (tab === 'cards' ? 'Flashcards' : 'Glossary') + '</button>').join('') +
@@ -153,9 +206,9 @@ function openTermsReview() {
  persist(true);
  const url = new URL(location.href);
  url.search = '';
- url.hash = '';
+ url.hash = 'learn';
  history.replaceState({}, '', url);
- resetTermDeck();
+ if (!termDeckReady) resetTermDeck();
  renderTermsReview();
  window.scrollTo(0, 0);
 }
@@ -418,8 +471,13 @@ document.addEventListener('click',async e=>{const b=e.target.closest('[data-acti
   const state = b.querySelector('[data-study-layout-state]');
   if (state) state.textContent = bottomUp ? 'On' : 'Off';
   try { localStorage.setItem(BOTTOM_UP, bottomUp ? 'on' : 'off'); } catch {}
+  if (screen === 'terms') {
+   termRevealed = false;
+   renderTermResults();
+  }
   break;
  }
+ case'open-practice':openPractice();break;
  case'terms-review':openTermsReview();break;
  case'terms-tab':{
   termsTab=b.dataset.tab;
@@ -431,7 +489,7 @@ document.addEventListener('click',async e=>{const b=e.target.closest('[data-acti
  case'define-term':showTerm(b.dataset.termId);break;
  case'close-term':$('#term-dialog').close();break;
  case'theme':{const t=document.documentElement.dataset.theme==='dark'?'light':'dark';document.documentElement.dataset.theme=t;b.setAttribute('aria-pressed',String(t==='dark'));try{localStorage.setItem('exam-studio.theme',t);}catch{}break;}
- case'mode':homeMode=b.dataset.mode;renderHome();break;
+ case'mode':homeMode=b.dataset.mode;renderPractice();break;
  case'start':startAttempt(shared||makeExam(newSeed()));break;
  case'quick-start':startAttempt(makeQuickExam(newQuickSeed()),'practice');break;
  case'seed-start':{const val=$('#seed-input').value.trim();if(!/^[a-z0-9-]{1,40}$/i.test(val))return toast('Use an exam code containing letters, numbers, or hyphens.');startAttempt(/^QS5?-/i.test(val)?makeQuickExam(val):makeExam(val));break;}
@@ -485,5 +543,12 @@ $('#reference-shade').addEventListener('click',()=>closeCheat());document.addEve
 document.addEventListener('toggle',e=>{if(screen==='exam'&&e.target.matches('details.solution')&&e.target.open&&!response(current()).revealed){response(current()).revealed=true;persist();}},true);
 function validAttempt(a){return a&&typeof a.id==='string'&&a.exam?.version==='1'&&a.exam?.course==='bus170'&&Array.isArray(a.exam.questions)&&a.exam.questions.length>0&&a.exam.questions.length<=45&&a.exam.questions.every(q=>/^q\d+$/.test(q.id)&&TOPICS[q.topic]&&Number.isFinite(q.points)&&q.points>0&&['mcq','table','ratios','fcf','wacc','project'].includes(q.type)&&typeof q.stem==='string'&&(q.type==='mcq'?Array.isArray(q.options)&&q.options.length>=2&&q.options.length<=5&&q.options.filter(o=>o.correct).length===1:Array.isArray(q.fields)&&q.fields.length<=20&&q.fields.every(f=>/^[A-Za-z0-9_-]+$/.test(f.id)&&['blank','type','rate','number','expression','formula'].includes(f.kind))))&&a.responses&&typeof a.responses==='object';}
 $('#import-file').addEventListener('change',async e=>{const f=e.target.files[0];if(!f)return;try{if(f.size>8e6)throw Error('Choose a backup smaller than 8 MB.');const x=JSON.parse(await f.text());if(x.kind!=='exam-studio-backup'||!Array.isArray(x.attempts)||!x.attempts.length||!x.attempts.every(validAttempt))throw Error('This is not a compatible Exam Studio finance backup.');persist(true);for(const a of x.attempts){a.exam=setupExam(a.exam);const i=db.attempts.findIndex(b=>b.id===a.id);if(i>=0)db.attempts[i]=a;else db.attempts.push(a);}active=db.attempts.find(a=>a.id===x.activeId)||x.attempts[0];persist(true);setUrl(active.exam);if(active.finished)renderReport();else renderExam();toast('Backup imported. Your questions, answers, and report are restored.');}catch(err){toast(err.message);}e.target.value='';});
-window.addEventListener('beforeunload',()=>persist(true));setInterval(updateTimer,1000);renderHome();
+function renderLandingRoute() {
+ if (shared || location.hash === '#practice') renderPractice();
+ else if (location.hash === '#learn') {
+  if (!termDeckReady) resetTermDeck();
+  renderTermsReview();
+ } else renderHome();
+}
+window.addEventListener('beforeunload',()=>persist(true));setInterval(updateTimer,1000);renderLandingRoute();
 if('serviceWorker'in navigator&&location.protocol!=='file:')navigator.serviceWorker.register('./sw.js').catch(()=>{});
