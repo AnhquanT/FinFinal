@@ -1,6 +1,6 @@
 import test from'node:test';import assert from'node:assert/strict';import vm from'node:vm';import fs from'node:fs';import{webcrypto}from'node:crypto';
 const source=fs.readFileSync(new URL('./combined.js',import.meta.url),'utf8');
-function harness(){const nodes=new Map(),handlers={},storage=new Map();const node=k=>{if(!nodes.has(k))nodes.set(k,{innerHTML:'',textContent:'',value:'',hidden:k==='#reference'||k==='#reference-shade',open:false,querySelector:k=>node(k),classList:{add(){},remove(){},toggle(){}},addEventListener(t,f){handlers[k+':'+t]=f;},showModal(){this.open=true;},close(){this.open=false;},focus(){},select(){},click(){},remove(){},setAttribute(){},scrollIntoView(){}});return nodes.get(k);};const doc={querySelector:node,querySelectorAll:()=>[],getElementById:node,documentElement:{dataset:{}},body:{classList:{add(){},remove(){}},append(){}},addEventListener:(t,f,c)=>{handlers[t+(c?':capture':'')]=f;},createElement:()=>node('created')};const context={console,structuredClone,URL,URLSearchParams,Intl,Uint32Array,crypto:webcrypto,document:doc,localStorage:{getItem:k=>storage.get(k)||null,setItem:(k,v)=>storage.set(k,v)},location:{href:'https://exam.example/',origin:'https://exam.example',pathname:'/',protocol:'https:',search:''},history:{replaceState(){}},matchMedia:()=>({matches:false}),navigator:{clipboard:{writeText:async()=>{}}},window:{scrollTo(){},addEventListener(){},print(){}},setTimeout:()=>0,clearTimeout(){},setInterval:()=>0,Blob,Date};context.globalThis=context;vm.createContext(context);vm.runInContext(source+'\nglobalThis.qa={makeExam,completeAnswer:undefined,startAttempt,renderHome,renderExam,renderReport,response,current,gradeQuestion,check,hint,complete,persist,examParams,validAttempt,get active(){return active},get db(){return db},get screen(){return screen}};',context);return{context,qa:context.qa,node,handlers,storage,click:async(action,data={})=>handlers.click({target:{closest:()=>({dataset:{action,...data},disabled:false})}})};}
+function harness(initial=[]){const nodes=new Map(),handlers={},storage=new Map(initial);const node=k=>{if(!nodes.has(k))nodes.set(k,{innerHTML:'',textContent:'',value:'',hidden:k==='#reference'||k==='#reference-shade',open:false,querySelector:k=>node(k),classList:{add(){},remove(){},toggle(){}},addEventListener(t,f){handlers[k+':'+t]=f;},showModal(){this.open=true;},close(){this.open=false;},focus(){},select(){},click(){},remove(){},setAttribute(){},scrollIntoView(){}});return nodes.get(k);};const doc={querySelector:node,querySelectorAll:()=>[],getElementById:node,documentElement:{dataset:{}},body:{classList:{add(){},remove(){}},append(){}},addEventListener:(t,f,c)=>{handlers[t+(c?':capture':'')]=f;},createElement:()=>node('created')};const context={console,structuredClone,URL,URLSearchParams,Intl,Uint32Array,crypto:webcrypto,document:doc,localStorage:{getItem:k=>storage.get(k)||null,setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)},sessionStorage:{getItem:()=>null,setItem:()=>{}},location:{href:'https://exam.example/',origin:'https://exam.example',pathname:'/',protocol:'https:',search:''},history:{replaceState(){}},matchMedia:()=>({matches:false}),navigator:{clipboard:{writeText:async()=>{}}},window:{scrollTo(){},addEventListener(){},print(){}},setTimeout:()=>0,clearTimeout(){},setInterval:()=>0,Blob,Date};context.globalThis=context;vm.createContext(context);vm.runInContext(source+'\nglobalThis.qa={makeExam,completeAnswer:undefined,startAttempt,renderHome,renderExam,renderReport,response,current,gradeQuestion,check,hint,complete,persist,examParams,validAttempt,get active(){return active},get db(){return db},get screen(){return screen},get profiles(){return learnProfiles}};',context);return{context,qa:context.qa,node,handlers,storage,click:async(action,data={})=>handlers.click({target:{closest:()=>({dataset:{action,...data},disabled:false})}})};}
 test('portable app opens the mode menu and full-exam controls are on Practice',async()=>{const h=harness();assert.match(h.node('#app').innerHTML,/Open Learn/);assert.match(h.node('#app').innerHTML,/Open Practice/);assert.doesNotMatch(h.node('#app').innerHTML,/Generate a fresh exam/);await h.click('open-practice');assert.equal(h.qa.screen,'practice');assert.match(h.node('#app').innerHTML,/45/);assert.match(h.node('#app').innerHTML,/Generate a fresh exam/);assert.match(h.node('#app').innerHTML,/107-page final review/);});
 test('practice UI enters a full exam, tracks a response, hints, flags, and feedback',async()=>{const h=harness();await h.click('start');assert.equal(h.qa.active.exam.questions.length,45);assert.match(h.node('#floating').innerHTML,/Check answer/);const q=h.qa.current();h.qa.response(q).answers.choice=q.options.find(x=>x.correct).id;h.qa.check();assert.match(h.node('#app').innerHTML,/Correct\. Nice work/);assert.equal(h.qa.response(q).first.score,5);h.qa.hint();assert.match(h.node('#app').innerHTML,/Hint for this question/);await h.click('flag');assert.equal(h.qa.response(q).flag,true);});
 test('written question UI leaves unknown unmarked and supports an exact expression check',async()=>{const h=harness();h.qa.startAttempt(h.qa.makeExam('UI'),'practice');await h.click('jump',{index:'30'});const q=h.qa.current(),a=h.qa.response(q);for(const f of q.fields)a.answers[f.id]=f.kind==='blank'?'':f.display;h.qa.check();assert.match(h.node('#app').innerHTML,/Correct\. Nice work/);assert.equal(h.qa.response(q).first.score,10);assert.match(h.node('#app').innerHTML,/Leave only the unknown cell blank/);});
@@ -52,4 +52,34 @@ test('Quick Study mix works in every supported module; all-MCQ modules stay disa
   }
  }
  select('m5');assert.match(range(),/value="2" aria-/);
+});
+
+test('first launch offers an empty animal picker and only unused animals can create profiles',async()=>{
+ const h=harness();
+ assert.match(h.node('#modal').innerHTML,/Who’s studying/);
+ assert.doesNotMatch(h.node('#modal').innerHTML,/aria-label="Monkey profile"/);
+ await h.click('profile-create');
+ assert.equal((h.node('#modal').innerHTML.match(/data-action="profile-create-choice"/g)||[]).length,26);
+ await h.click('profile-create-choice',{profile:'B'});
+ assert.equal(h.qa.profiles.active,'B');
+ assert.match(h.node('#app').innerHTML,/current profile Cat/);
+ await h.click('study-profiles');
+ await h.click('profile-create');
+ assert.match(h.node('#modal').innerHTML,/data-profile="B" disabled/);
+ await h.click('profile-create-choice',{profile:'B'});
+ assert.equal(Object.keys(h.qa.profiles.profiles).length,1);
+});
+test('existing letter A is Monkey, and deleting a profile requires confirmation',async()=>{
+ const h=harness([['exam-studio.learn-profiles.v1',JSON.stringify({active:'A',profiles:{A:{reviewed:['term-1']}}})]]);
+ assert.match(h.node('#modal').innerHTML,/Monkey profile/);
+ await h.click('profile-select',{profile:'A'});
+ assert.deepEqual(Array.from(h.qa.profiles.profiles.A.reviewed),['term-1']);
+ await h.click('study-profiles');
+ await h.click('profile-manage',{manage:'true'});
+ await h.click('profile-delete',{profile:'A'});
+ assert.match(h.node('#modal').innerHTML,/Delete Monkey profile/);
+ assert.ok(h.qa.profiles.profiles.A);
+ await h.click('confirm');
+ assert.equal(Object.keys(h.qa.profiles.profiles).length,0);
+ assert.match(h.node('#modal').innerHTML,/Who’s studying/);
 });

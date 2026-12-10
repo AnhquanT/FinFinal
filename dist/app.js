@@ -1,4 +1,6 @@
 import {COURSE,TOPICS,BANK} from './bank.js';
+import {backupToState,mergeStates} from './cloud-merge.js?v=sync1';
+import {ANIMALS,animalName,animalGlyph,animalAvatar} from './animals.js?v=1';
 import {makeExam,makeQuickExam,newQuickSeed,newSeed,examParams,examFromParams,newConfiguredQuickSeed,quickSetupSlots,practiceModuleCounts} from './finance.js?v=2-practice';
 import {cleanPracticeProgress,practiceEntry,reconcilePracticeAttempts,mergePracticeProgress,practiceSummary} from './practice-progress.js?v=2-practice';
 import {prismMarkup,initLanding} from './prism.js?v=2';
@@ -12,28 +14,52 @@ import {guidedPrompt,studyExample} from './bottom-up.js?v=2-guided';
 import {termExample} from './term-examples.js?v=2-menu';
 import {LEARN_PROFILES_KEY,MATCH_SIZE,LEARN_TABS,profileLetter,readLearnProfiles,restoreDeckOrder,mixLearnItems,createMatchRound,restoreMatchRound,chooseMatch,revealMatchHint,restoreModuleRuns,recordModuleTerm,restartModulePasses,modulePassCount,numberedMatchPick,clearMatchPick} from './learn-progress.js?v=2-complete';
 
+// The hosted version supplies cloud-backed storage. Portable / static copies
+// keep the existing browser-local behavior.
+const cloudSync=globalThis.examStudioSync;
+const studyStorage=cloudSync?.storage??localStorage;
 const $=s=>document.querySelector(s),E=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const icon=(name)=>`<svg class="icon" viewBox="0 0 24 24" aria-hidden="true">${({book:'<path d="M4 4h12a4 4 0 0 1 4 4v13H7a3 3 0 0 1-3-3V4Z"/><path d="M4 17h16M9 8h6M9 12h4"/>',sun:'<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5 19 19M5 19l1.5-1.5M17.5 6.5 19 5"/>',close:'<path d="m6 6 12 12M6 18 18 6"/>',hint:'<path d="M9 18h6M10 21h4M8.5 14.5a6 6 0 1 1 7 0c-1 .7-1.5 1.5-1.5 3.5h-4c0-2-.5-2.8-1.5-3.5Z"/>',check:'<path d="m5 12 4 4L19 6"/>',flag:'<path d="M5 21V3h13l-3 5 3 5H5"/>',grid:'<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>',share:'<path d="M12 16V3m-4 4 4-4 4 4M5 12v8h14v-8"/>',home:'<path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1V10Z"/>',clock:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>'})[name]||''}</svg>`;
 const LEGACY_STORAGE='exam-studio.bus170.v1',LEGACY_PREFS='exam-studio.practice-preferences.v1';
 const PROFILE_STORAGE='exam-studio.practice-profile.v1:',LEGACY_MIGRATED='exam-studio.practice-migrated.v1';
 let learnProfiles;
-try { learnProfiles=readLearnProfiles(localStorage); } catch { learnProfiles={active:'A',profiles:{A:{}}}; }
+function hasExistingProfiles(){
+ try{
+  const registry=JSON.parse(studyStorage.getItem(LEARN_PROFILES_KEY)||'null');
+  if(registry&&Object.keys(registry.profiles||{}).length)return true;
+  for(const letter of 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'){
+   const saved=JSON.parse(studyStorage.getItem(PROFILE_STORAGE+letter)||'null');
+   if(saved?.attempts?.length||Object.keys(saved?.practiceProgress||{}).length)return true;
+  }
+  if(JSON.parse(studyStorage.getItem(LEGACY_STORAGE)||'null')?.attempts?.length)return true;
+ }catch{}
+ return false;
+}
+let profileChosen=hasExistingProfiles(),profileLaunchRequired=false,profilePickerMode='select';
+const profileSessionKey='exam-studio.profile-picked:'+(cloudSync?.accountKey||'local');
+function rememberProfileChoice(){
+ profileLaunchRequired=false;profileChosen=true;
+ try{sessionStorage.setItem(profileSessionKey,'yes');}catch{}
+ $('#modal')?.classList.remove('profile-picker-required');
+}
+try { learnProfiles=readLearnProfiles(studyStorage); } catch { learnProfiles={active:'A',profiles:{A:{}}}; }
+if(!profileChosen)learnProfiles={active:'A',profiles:{}};
 const profilePracticeCache=new Map();
 let db,active=null,screen='home',homeMode='practice',shared=null,saveTimer,toastTimer,modalConfirm=null,storageWarned=false,navOpen=null;
 let practiceModule='',quickMCQPreference=3,practiceClock=null,lastPracticeSave=0;
 function saveProfileRegistry(){
- try{localStorage.setItem(LEARN_PROFILES_KEY,JSON.stringify(learnProfiles));return true;}catch{return false;}
+ try{studyStorage.setItem(LEARN_PROFILES_KEY,JSON.stringify(learnProfiles));return true;}catch{return false;}
 }
 function loadPracticeProfile(letter){
  let data=profilePracticeCache.get(letter);
  if(!data){
   let x={},prefs={};
   try{
-   const raw=localStorage.getItem(PROFILE_STORAGE+letter);
+   const raw=studyStorage.getItem(PROFILE_STORAGE+letter);
    if(raw)x=JSON.parse(raw)||{};
-   else if(letter==='A'&&!localStorage.getItem(LEGACY_MIGRATED)){
-    x=JSON.parse(localStorage.getItem(LEGACY_STORAGE)||'{}')||{};
-    prefs=JSON.parse(localStorage.getItem(LEGACY_PREFS)||'{}')||{};
+   else if(letter==='A'&&!studyStorage.getItem(LEGACY_MIGRATED)){
+    x=JSON.parse(studyStorage.getItem(LEGACY_STORAGE)||'{}')||{};
+    prefs=JSON.parse(studyStorage.getItem(LEGACY_PREFS)||'{}')||{};
    }
   }catch{}
   data={attempts:Array.isArray(x.attempts)?x.attempts.filter(validAttempt):[],activeId:x.activeId??null,
@@ -41,7 +67,7 @@ function loadPracticeProfile(letter){
   for(const attempt of data.attempts)attempt.exam=setupExam(attempt.exam);
   reconcilePracticeAttempts(data.practiceProgress,data.attempts);
   profilePracticeCache.set(letter,data);
-  try{localStorage.setItem(PROFILE_STORAGE+letter,JSON.stringify(data));if(letter==='A')localStorage.setItem(LEGACY_MIGRATED,'yes');}catch{}
+  try{studyStorage.setItem(PROFILE_STORAGE+letter,JSON.stringify(data));if(letter==='A')studyStorage.setItem(LEGACY_MIGRATED,'yes');}catch{}
  }
  db=data;active=db.attempts.find(a=>a.id===db.activeId)||null;
  practiceModule=Object.hasOwn(TOPICS,db.preferences?.module)?db.preferences.module:'';
@@ -50,18 +76,19 @@ function loadPracticeProfile(letter){
 }
 function storePracticeProfile(){
  profilePracticeCache.set(learnProfiles.active,db);
- try{localStorage.setItem(PROFILE_STORAGE+learnProfiles.active,JSON.stringify(db));return true;}catch{return false;}
+ try{studyStorage.setItem(PROFILE_STORAGE+learnProfiles.active,JSON.stringify(db));return true;}catch{return false;}
 }
 function savePracticePreferences(){
  db.preferences={module:practiceModule,mcq:quickMCQPreference};
  if(!storePracticeProfile()&&!storageWarned){storageWarned=true;toast('Profile storage is full or unavailable. Export your progress to keep it.');}
 }
 // Existing global Practice attempts are migrated to A, regardless of which Learn profile was last open.
-try{if(localStorage.getItem(LEGACY_STORAGE)&&!localStorage.getItem(LEGACY_MIGRATED)){
+try{if(studyStorage.getItem(LEGACY_STORAGE)&&!studyStorage.getItem(LEGACY_MIGRATED)){
  if(!Object.hasOwn(learnProfiles.profiles,'A'))learnProfiles.profiles.A={};
  loadPracticeProfile('A');saveProfileRegistry();
 }}catch{}
 loadPracticeProfile(learnProfiles.active);
+if(cloudSync?.signedIn&&profileChosen)saveProfileRegistry();
 function trackPracticeTime(now=Date.now()){
  if(practiceClock)practiceClock.entry.ms+=Math.min(5000,Math.max(0,now-practiceClock.at));
  const q=screen==='exam'&&active&&!active.finished&&document.visibilityState!=='hidden'?current():null;
@@ -119,13 +146,13 @@ function updateQuickMix(){
 }
 const SETUP_FORMAT = 'exam-studio.setup-format';
 let setupFormat = 'typed';
-try { if (localStorage.getItem(SETUP_FORMAT) === 'choices') setupFormat = 'choices'; } catch {}
+try { if (studyStorage.getItem(SETUP_FORMAT) === 'choices') setupFormat = 'choices'; } catch {}
 const BOTTOM_UP = 'exam-studio.bottom-up';
 let bottomUp = false;
-try { bottomUp = localStorage.getItem(BOTTOM_UP) === 'on'; } catch {}
+try { bottomUp = studyStorage.getItem(BOTTOM_UP) === 'on'; } catch {}
 document.documentElement.dataset.studyLayout = bottomUp ? 'bottom-up' : 'standard';
 try{shared=examFromParams(new URLSearchParams(location.search));}catch(err){setTimeout(()=>toast(err.message),100);}
-try{document.documentElement.dataset.theme=localStorage.getItem('exam-studio.theme')||(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light');}catch{}
+try{document.documentElement.dataset.theme=studyStorage.getItem('exam-studio.theme')||(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light');}catch{}
 function toast(text){$('#toast').textContent=text;$('#toast').classList.add('visible');clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('#toast').classList.remove('visible'),3800);}
 function persist(now=false){clearTimeout(saveTimer);const run=()=>{trackPracticeTime();if(active){const i=db.attempts.findIndex(a=>a.id===active.id);active.updated=Date.now();if(i>=0)db.attempts[i]=active;else db.attempts.unshift(active);db.activeId=active.id;}reconcilePracticeAttempts(db.practiceProgress,db.attempts);db.attempts.sort((a,b)=>(b.updated||0)-(a.updated||0));if(!storePracticeProfile()&&!storageWarned){storageWarned=true;toast('Profile storage is unavailable or full. Export a backup to keep your sessions.');}};if(now)run();else saveTimer=setTimeout(run,220);}
 function setUrl(exam){const url=new URL(location.href);url.search=examParams(exam).toString();url.hash='';history.replaceState({},'',url);}
@@ -143,7 +170,7 @@ function header(exam=false){
  const actions = exam
   ? `<span id="timer" class="timer smalltext"></span>${cheatButton}<button class="small" data-action="finish"><span>Finish<span class="wide-label"> & review</span></span></button>`
   : `${screen==='practice'||screen==='report'?`<button class="small" data-action="notebook" aria-label="Mistake notebook">${icon('book')}<span class="button-text">Mistake notebook</span></button>`:''}${cheatButton}`;
- return `<header class="topbar"><button class="brand" data-action="home" aria-label="Exam Studio home"><img src="./icon.svg" alt=""><span>Exam Studio<small>BUS1 170 · FINANCE FINAL</small></span></button><div class="top-actions">${actions}<button class="iconbtn ghost" data-action="theme" aria-label="Toggle light or dark mode" title="Toggle light or dark mode" aria-pressed="${document.documentElement.dataset.theme==='dark'}">${icon('sun')}</button><button class="iconbtn header-profile" data-action="study-profiles" aria-label="Switch profile, current profile ${E(learnProfiles.active)}" title="Profile ${E(learnProfiles.active)}"><span class="profile-avatar" aria-hidden="true">${E(learnProfiles.active)}</span></button></div></header>`;
+ return `<header class="topbar"><button class="brand" data-action="home" aria-label="Exam Studio home"><img src="./icon.svg" alt=""><span>Exam Studio<small>BUS1 170 · FINANCE FINAL</small></span></button><div class="top-actions">${actions}<button class="iconbtn ghost" data-action="theme" aria-label="Toggle light or dark mode" title="Toggle light or dark mode" aria-pressed="${document.documentElement.dataset.theme==='dark'}">${icon('sun')}</button><button class="iconbtn header-profile" data-action="study-profiles" aria-label="Switch profile, current profile ${E(animalName(learnProfiles.active))}" title="${E(animalName(learnProfiles.active))} profile">${animalAvatar(learnProfiles.active)}</button></div></header>`;
 }
 function date(t){return new Date(t).toLocaleDateString(undefined,{month:'short',day:'numeric'})+' · '+new Date(t).toLocaleTimeString(undefined,{hour:'numeric',minute:'2-digit'});}
 function studyPreference(description='Study from concrete examples and build up to the concept.') {
@@ -180,6 +207,7 @@ function renderHome(){
     <span class="mode-open">Open Practice <span aria-hidden="true">→</span></span>
    </button>
   </div>
+  ${cloudStatusPanel()}
   ${homeHistory()}
   <div class="menu-footer"><p class="smalltext muted">Based on the 107-page final review.</p><button class="small" data-action="share-home">${icon('share')}Share fresh session</button></div>
  </main>`;
@@ -209,7 +237,7 @@ function renderPractice(){
  <p class="muted">${shared?'Open the exact shared question set.':practiceModule?`${moduleInfo.conceptual} conceptual questions and ${moduleInfo.written} written setups from this module.`:"30 conceptual questions and 15 written setups, modeled on your professor's exam."}</p>
  <div class="metric-row"><div class="metric"><strong>${shared?.questions.length??(moduleInfo.conceptual+moduleInfo.written)}</strong><span>questions</span></div><div class="metric"><strong>${shared?shared.questions.reduce((n,q)=>n+q.points,0):moduleInfo.conceptual*5+moduleInfo.written*10}</strong><span>points</span></div><div class="metric"><strong>${shared?new Set(shared.questions.map(q=>q.topic)).size:practiceModule?1:14}</strong><span>modules covered</span></div></div>
  ${(isQuick||(!shared&&practiceModule))?'<div class="quick-mode-note">Untimed · Hints and checks as you go</div>':`<div class="segmented" role="group" aria-label="Practice mode"><button data-action="mode" data-mode="practice" class="${homeMode==='practice'?'active':''}" aria-pressed="${homeMode==='practice'}">Practice<span>Hints and checks as you go</span></button><button data-action="mode" data-mode="exam" class="${homeMode==='exam'?'active':''}" aria-pressed="${homeMode==='exam'}">Exam<span>120 minutes, review at the end</span></button></div>`}
- <div class="landing-actions"><button class="primary" data-action="start">${shared?'Start this '+(isQuick?'Quick Study':'exam'):practiceModule?'Start module practice':'Generate a fresh exam'}</button><button data-action="share-home">${icon('share')}Share fresh session</button></div><div class="home-foot">${icon('check')}<span>No login. Generated and graded on your device.</span></div>
+ <div class="landing-actions"><button class="primary" data-action="start">${shared?'Start this '+(isQuick?'Quick Study':'exam'):practiceModule?'Start module practice':'Generate a fresh exam'}</button><button data-action="share-home">${icon('share')}Share fresh session</button></div><div class="home-foot">${icon('check')}<span>No login required. Progress follows your linked devices.</span></div>
  <details class="seed-details"><summary>Have an exam code?</summary><div class="seed-entry"><input id="seed-input" aria-label="Exam code" placeholder="Full exam or QS5-AB12-CD34" maxlength="40" autocapitalize="characters" spellcheck="false"><button data-action="seed-start">Open set</button></div><p class="smalltext muted code-help">Quick Study codes preserve your exact mix and module. Previous QS5-, QS-, and full exam codes still work.</p></details>
  <div class="source-note">Content comes from the <strong>107-page final review</strong>. Explanations point back to its pages. <button class="linkbtn" data-action="coverage">See coverage</button></div></section>
  <aside class="stack home-aside"><section class="card quick-card glass-card landing-reveal"><div class="quick-card-heading"><span class="feature-icon">${icon('clock')}</span><span class="chip">A shorter round</span></div><div class="eyebrow">Quick Study</div><h2>Five questions. <br>Fresh every time.</h2><p class="muted">Choose the mix of conceptual questions and written setups. Always five questions, no calculations.</p>${quickMixMarkup()}<button class="primary wide" data-action="quick-start">Start 5 questions <span aria-hidden="true">↗</span></button><p class="quick-code">${E(moduleName)} · Shareable exact set</p></section>
@@ -217,7 +245,7 @@ function renderPractice(){
 
  </aside></div>
  <section class="home-bottom card landing-reveal"><div class="row between"><div><span class="eyebrow">Your attempts</span><h2 style="margin-top:7px">A record of your progress</h2></div><button class="small" data-action="notebook">Mistake notebook</button></div>${recent.length?`<div class="history-list">${recent.map(a=>{const t=summarize(a.exam,a.responses);return`<div class="history-item"><div><strong>${a.exam.kind==='quick'?'Quick Study':'Exam'} ${E(a.exam.seed)}</strong><p>${date(a.finishedAt)} · ${fmt(t.score,1)}/${t.max} · ${a.mode==='exam'?'Exam':'Practice'}</p></div><button class="small" data-action="report-history" data-id="${E(a.id)}">View report</button></div>`;}).join('')}</div>`:'<p class="muted" style="margin-top:16px">Completed attempts and study reports will appear here.</p>'}</section>
- <section class="home-bottom card transfer-card landing-reveal"><div><h3>Your practice, wherever you study</h3><p class="muted">Share an exact-set link. Move your answers and reports between devices with a backup.</p><p class="smalltext muted">After one online load, this app works offline in supported browsers.</p></div><div class="row"><button class="small" data-action="import">Import backup</button><button class="small" data-action="export-all">Export progress</button></div></section><p class="footer-note">BUS1 170 · ${BANK.length} question templates + generated written problems · No accounts or analytics</p></main>`;
+ <section class="home-bottom card transfer-card landing-reveal"><div><h3>Your practice, wherever you study</h3><p class="muted">Share an exact-set link. Move your answers and reports between devices with a backup.</p><p class="smalltext muted">Your progress is cached locally and automatically synced when connected.</p></div><div class="row"><button class="small" data-action="import">Import backup</button><button class="small" data-action="export-all">Export progress</button></div></section><p class="footer-note">BUS1 170 · ${BANK.length} question templates + generated written problems · Private profile sync · No analytics</p></main>`;
  linkCourseTerms($('#app'));
  initLanding();
 }
@@ -303,7 +331,7 @@ function homeHistory(){
  }
  entries.sort((a,b)=>b.time-a.time);
  const rows=list=>list.map(item=>'<button class="history-session-row" data-action="history-view" data-kind="'+item.kind+'" data-id="'+E(item.id)+'"><span class="history-session-icon">'+icon(item.kind==='practice'?'grid':'book')+'</span><span class="history-session-text"><strong>'+E(item.title)+'</strong><small>'+E(item.detail)+' · '+E(date(item.time))+'</small></span><span class="history-session-status">'+E(item.status)+'</span><span class="history-session-chevron" aria-hidden="true">›</span></button>').join('');
- return '<section class="card glass-card home-session-history"><div class="row between"><div><div class="eyebrow">Profile '+E(learnProfiles.active)+'</div><h2>Study history</h2></div><span class="chip">'+entries.length+' session'+(entries.length===1?'':'s')+'</span></div>'+
+ return '<section class="card glass-card home-session-history"><div class="row between"><div><div class="eyebrow">' + E(animalName(learnProfiles.active))+'</div><h2>Study history</h2></div><span class="chip">'+entries.length+' session'+(entries.length===1?'':'s')+'</span></div>'+
   (entries.length?'<div class="session-history-list">'+rows(entries.slice(0,6))+'</div>'+
    (entries.length>6?'<details class="older-history"><summary>Show '+(entries.length-6)+' older sessions</summary><div class="session-history-list">'+rows(entries.slice(6))+'</div></details>':''):
    '<p class="muted history-empty">Your Study, Flashcards, Match and Practice sessions will appear here after you start.</p>')+'</section>';
@@ -351,7 +379,7 @@ function replaySession(kind,id){
  termDeck=record.deck.map(id=>termById.get(id)).filter(Boolean);termDeckReady=true;
  termPosition=0;termRevealed=false;matchRound=null;learnReplayRounds=record.rounds.map(r=>({...r,matched:[]}));
  bottomUp=record.bottomUp;document.documentElement.dataset.studyLayout=bottomUp?'bottom-up':'standard';
- try{localStorage.setItem(BOTTOM_UP,bottomUp?'on':'off');}catch{}
+ try{studyStorage.setItem(BOTTOM_UP,bottomUp?'on':'off');}catch{}
  restartModulePasses(moduleRuns,termsTab,termDeck,moduleTermGroups);
  const url=new URL(location.href);url.search='';url.hash='learn';history.replaceState({},'',url);
  renderTermsReview();window.scrollTo(0,0);
@@ -383,7 +411,7 @@ function persistLearnProgress() {
   current:termDeck[termPosition]?.id ?? null,revealed:termRevealed,bottomUp,
   reviewed:[...termReviewed],match:matchRound,moduleRuns,history:learnHistory,sessionId:learnSessionId,replayRounds:learnReplayRounds
  };
- try { localStorage.setItem(LEARN_PROFILES_KEY, JSON.stringify(learnProfiles)); }
+ try { studyStorage.setItem(LEARN_PROFILES_KEY, JSON.stringify(learnProfiles)); }
  catch {
   if (!learnStorageWarned) {
    learnStorageWarned = true;
@@ -441,19 +469,87 @@ function restartLearnPass() {
 }
 
 function learnProfileBar() {
- return '<div class="learn-profile-bar"><p class="smalltext muted">Profile '+E(learnProfiles.active)+'</p>'+
+ return '<div class="learn-profile-bar"><p class="smalltext muted">' + E(animalName(learnProfiles.active))+'</p>'+
  '<p class="smalltext muted" id="learn-progress">'+termReviewed.size+' / '+TERMS.length+' terms reviewed</p></div>';
 }
-function showStudyProfiles() {
+function cloudStatusPanel(){
+ if(!cloudSync?.signedIn)return '<section class="card sync-status-panel"><div><strong>Cloud sync unavailable</strong><p class="smalltext muted">You can continue studying locally, then reconnect.</p></div><button class="small" data-action="sync-reload">Reconnect</button></section>';
+ return '<section class="card sync-status-panel"><div><strong><span data-cloud-status data-state="'+E(cloudSync.state)+'">'+E(cloudSync.status)+'</span></strong><p class="smalltext muted">Your profiles and study history follow you between linked devices.</p></div><button class="small" data-action="device-link">Link another device</button></section>';
+}
+function cloudProfileControls(){
+ return '<div class="sync-profile-controls"><div class="row between"><strong data-cloud-status data-state="'+E(cloudSync?.state||'error')+'">'+E(cloudSync?.status||'Device only')+'</strong>'+
+  (cloudSync?.signedIn?'<button class="small" data-action="sync-now">Sync now</button>':'<button class="small" data-action="sync-reload">Reconnect</button>')+'</div>'+
+  '<p class="smalltext muted">'+(cloudSync?.signedIn?'No username or password needed. Use your private device link to open these same profiles on another device.':'Your progress is currently saved on this device.')+'</p>'+
+  '<div class="row">'+(cloudSync?.signedIn?'<button class="small" data-action="device-link">Link another device</button>':'')+'<button class="small" data-action="export-profiles">Export profiles</button><button class="small" data-action="import-profiles">Import profiles</button></div></div>';
+}
+function showDeviceLink(){
+ if(!cloudSync?.signedIn)return toast('Reconnect to cloud sync first.');
+ showModal('Link another device','<p class="muted">Open this private link on your phone, tablet, or another computer. Your existing profiles, answers, history, and completions will load automatically. No sign-in or password.</p>'+
+  '<label class="profile-letter-label" for="device-link-input">Your private device link</label><input id="device-link-input" class="device-link-input" readonly value="'+E(cloudSync.deviceLink())+'">'+
+  '<p class="smalltext muted sync-warning">Keep this link private. Anyone who opens it can access the same study profiles. Regular exam and fresh-session share links never include it.</p>'+
+  (cloudSync.remembered?'':'<p class="smalltext muted">This browser could not remember your link. Save it before closing this tab.</p>'),
+  '<button data-action="study-profiles">Back</button><button data-action="copy-device-link" class="primary">Copy private link</button>');
+}
+function fullProfileBackup(){
+ persistLearnProgress();persist(true);
+ const practice={};
+ for(const name of Object.keys(learnProfiles.profiles)){
+  try{const raw=studyStorage.getItem(PROFILE_STORAGE+name);if(raw)practice[name]=JSON.parse(raw);}catch{}
+ }
+ const settings={};
+ for(const key of ['exam-studio.setup-format','exam-studio.bottom-up','exam-studio.theme']){try{const val=studyStorage.getItem(key);if(val!==null)settings[key]=val;}catch{}}
+ return {kind:'exam-studio-account-backup',schema:1,course:COURSE.id,registry:structuredClone(learnProfiles),practice,settings};
+}
+function refreshSyncedAccount(){
+ const previous=screen,oldLetter=learnProfiles.active,attemptId=active?.id;
+ clearTimeout(saveTimer);practiceClock=null;termDeckReady=false;profilePracticeCache.clear();
+ profileChosen=hasExistingProfiles();learnProfiles=readLearnProfiles(studyStorage);if(!profileChosen)learnProfiles={active:'A',profiles:{}};loadPracticeProfile(learnProfiles.active);
+ try{bottomUp=studyStorage.getItem(BOTTOM_UP)==='on';setupFormat=studyStorage.getItem(SETUP_FORMAT)==='choices'?'choices':'typed';const t=studyStorage.getItem('exam-studio.theme');if(t)document.documentElement.dataset.theme=t;}catch{}
+ document.documentElement.dataset.studyLayout=bottomUp?'bottom-up':'standard';
+ if(oldLetter===learnProfiles.active&&['exam','report'].includes(previous)){
+  const old=db.attempts.find(a=>a.id===attemptId);if(old){active=old;setUrl(active.exam);if(active.finished)renderReport();else renderExam();return;}
+ }
+ if(previous==='terms'){restoreLearnProgress();renderTermsReview();}
+ else if(previous==='practice'||previous==='exam'||previous==='report')renderPractice();
+ else renderHome();
+ if(!profileChosen||profileLaunchRequired)showStudyProfiles(true);
+}
+function ingestProfileBackup(backup){
+ if(!cloudSync?.signedIn)throw Error('Connect to cloud sync before importing profiles.');
+ const incoming=backupToState(backup,validAttempt);
+ persistLearnProgress();persist(true);clearTimeout(saveTimer);
+ cloudSync.mergeBackup(incoming);refreshSyncedAccount();
+ $('#modal').close();if(profileLaunchRequired)showStudyProfiles(true);toast('Profiles imported. Syncing to your linked devices.');
+ cloudSync.sync();
+}
+function profileDialog(title,body,mode='select'){
+ profilePickerMode=mode;
+ showModal(title,body);
+ const dialog=$('#modal');
+ dialog.classList.add('profile-picker-dialog');
+ dialog.classList.toggle('profile-picker-required',profileLaunchRequired);
+}
+function showStudyProfiles(launch=profileLaunchRequired,manage=false){
+ profileLaunchRequired=launch;
  const names=Object.keys(learnProfiles.profiles).sort();
- const buttons=names.map(name=>'<div class="profile-choice"><button type="button" class="profile-tile" data-action="profile-select" data-profile="'+
-  E(name)+'" aria-pressed="'+(learnProfiles.active===name)+'" aria-label="Profile '+E(name)+'"><span class="profile-avatar">'+E(name)+
-  '</span><span>Profile '+E(name)+'</span></button><button class="small danger profile-delete" data-action="profile-delete" data-profile="'+E(name)+
-  '" aria-label="Delete profile '+E(name)+'">Delete</button></div>').join('');
- showModal('Study profiles','<p class="muted">Each letter has its own Learn progress, practice mastery, time, attempts and session history on this device.</p>'+
-  '<div class="profile-grid">'+buttons+'</div><label class="profile-letter-label" for="profile-letter">Enter a letter (A–Z)</label>'+
-  '<div class="profile-entry"><input id="profile-letter" maxlength="1" pattern="[A-Za-z]" autocapitalize="characters" autocomplete="off" placeholder="B">'+
-  '<button class="primary" data-action="profile-open">Open profile</button></div>');
+ const buttons=names.map(name=>'<div class="profile-choice"><button type="button" class="profile-tile animal-tile" data-action="profile-select" data-profile="'+
+  E(name)+'" aria-pressed="'+(profileChosen&&learnProfiles.active===name)+'" aria-label="'+E(animalName(name))+' profile">'+animalAvatar(name)+
+  '<span>'+E(animalName(name))+'</span></button>'+(manage?'<button class="small danger profile-delete" data-action="profile-delete" data-profile="'+
+  E(name)+'" aria-label="Delete '+E(animalName(name))+' profile">Delete</button>':'')+'</div>').join('');
+ const plus=names.length<ANIMALS.length?'<div class="profile-choice"><button type="button" class="profile-tile animal-tile new-profile" data-action="profile-create"><span class="profile-avatar add-animal" aria-hidden="true"><svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M24 12v24M12 24h24"/></svg></span><span>New profile</span></button></div>':'';
+ profileDialog(launch?'Who’s studying?':'Study profiles','<p class="muted profile-lede">'+(names.length?'Choose your animal to continue.':'Create a profile to save your study progress.')+'</p>'+
+  '<div class="profile-grid animal-profile-grid">'+buttons+plus+'</div>'+
+  '<div class="profile-picker-tools">'+(names.length?'<button class="small" data-action="profile-manage" data-manage="'+(!manage)+'">'+(manage?'Done managing':'Manage profiles')+'</button>':'')+
+  (cloudSync?.signedIn?'<button class="small" data-action="device-link">Link another device</button>':'')+'</div>'+((!launch||manage)?cloudProfileControls():'<p class="smalltext muted profile-sync-foot" data-cloud-status data-state="'+E(cloudSync?.state||'error')+'">'+E(cloudSync?.status||'Device only')+'</p>'),'select');
+}
+function showAnimalChoices(){
+ const cards=ANIMALS.map(a=>{
+  const taken=Object.hasOwn(learnProfiles.profiles,a.id);
+  return '<button type="button" class="profile-tile animal-tile animal-option" data-action="profile-create-choice" data-profile="'+a.id+'" '+(taken?'disabled':'')+
+   ' aria-label="'+E(a.name)+(taken?' (already taken)':'')+'">'+animalAvatar(a.id)+'<span>'+E(a.name)+'</span>'+(taken?'<small class="animal-taken">Taken</small>':'')+'</button>';
+ }).join('');
+ profileDialog('Choose your animal','<p class="muted profile-lede">Each animal can be used by only one profile in your group.</p><div class="animal-picker-grid">'+cards+'</div>'+
+  '<div class="profile-picker-tools"><button class="small" data-action="study-profiles">Back to profiles</button></div>','create');
 }
 function routeAfterProfileChange(previous){
  closeCheat(false);$('#modal').close();
@@ -468,21 +564,28 @@ function routeAfterProfileChange(previous){
  $('[data-action=study-profiles]')?.focus({preventScroll:true});
 }
 function switchStudyProfile(value){
- const letter=profileLetter(value);
- if(!letter)return toast('Enter one letter from A to Z.');
- if(letter===learnProfiles.active){$('#modal').close();return;}
+ const letter=profileLetter(value),launch=profileLaunchRequired;
+ if(!letter)return toast('Choose an available animal.');
+ if(!profileChosen){
+  clearTimeout(saveTimer);practiceClock=null;active=null;termDeckReady=false;
+  learnProfiles={active:letter,profiles:{[letter]:{syncEpoch:newSeed()+'-'+Date.now()}}};profilePracticeCache.clear();
+  if(letter!=='A')studyStorage.removeItem(PROFILE_STORAGE+'A');
+  loadPracticeProfile(letter);rememberProfileChoice();saveProfileRegistry();
+  $('#modal').close();renderLandingRoute();window.scrollTo(0,0);return;
+ }
+ if(letter===learnProfiles.active){rememberProfileChoice();$('#modal').close();if(launch)renderLandingRoute();return;}
  const previous=screen;
  persistLearnProgress();
  screen='home';persist(true);clearTimeout(saveTimer);
- if(!Object.hasOwn(learnProfiles.profiles,letter))learnProfiles.profiles[letter]={};
- learnProfiles.active=letter;termDeckReady=false;
+ if(!Object.hasOwn(learnProfiles.profiles,letter))learnProfiles.profiles[letter]={syncEpoch:newSeed()+'-'+Date.now()};
+ learnProfiles.active=letter;termDeckReady=false;rememberProfileChoice();
  loadPracticeProfile(letter);saveProfileRegistry();
- routeAfterProfileChange(previous);
+ if(launch){$('#modal').close();renderLandingRoute();window.scrollTo(0,0);}else routeAfterProfileChange(previous);
 }
 function requestDeleteProfile(value){
  const letter=profileLetter(value);
  if(!letter||!Object.hasOwn(learnProfiles.profiles,letter))return;
- showModal('Delete profile '+letter+'?','<p>This permanently removes Profile '+E(letter)+'’s Learn progress, practice attempts, mastery, time spent, and session history from this device. This cannot be undone.</p>',
+ showModal('Delete '+animalName(letter)+' profile?','<p>This permanently removes '+E(animalName(letter))+'’s Learn progress, practice attempts, mastery, time spent, and session history '+(cloudSync?.signedIn?'from all linked devices when synced.':'from this device.')+' This cannot be undone.</p>',
   '<button data-action="study-profiles">Cancel</button><button class="danger" data-action="confirm">Delete profile</button>');
  modalConfirm=()=>deleteStudyProfile(letter);
 }
@@ -491,13 +594,16 @@ function deleteStudyProfile(letter){
  const previous=screen,wasActive=learnProfiles.active===letter;
  if(wasActive){clearTimeout(saveTimer);practiceClock=null;active=null;screen='home';termDeckReady=false;}
  try{
-  localStorage.removeItem(PROFILE_STORAGE+letter);
-  if(letter==='A'){localStorage.removeItem(LEGACY_STORAGE);localStorage.removeItem(LEGACY_PREFS);localStorage.setItem(LEGACY_MIGRATED,'yes');}
+  studyStorage.removeItem(PROFILE_STORAGE+letter);
+  if(letter==='A'){studyStorage.removeItem(LEGACY_STORAGE);studyStorage.removeItem(LEGACY_PREFS);studyStorage.setItem(LEGACY_MIGRATED,'yes');}
  }catch{if(wasActive){loadPracticeProfile(letter);routeAfterProfileChange(previous);}return toast('Could not delete this profile from browser storage.');}
  delete learnProfiles.profiles[letter];profilePracticeCache.delete(letter);
  if(wasActive){
-  const next=Object.keys(learnProfiles.profiles).sort()[0]||'A';
-  if(!Object.hasOwn(learnProfiles.profiles,next))learnProfiles.profiles[next]={};
+  const next=Object.keys(learnProfiles.profiles).sort()[0];
+  if(!next){
+   profileChosen=false;profileLaunchRequired=true;learnProfiles.active='A';
+   loadPracticeProfile('A');saveProfileRegistry();renderHome();showStudyProfiles(true);return;
+  }
   learnProfiles.active=next;loadPracticeProfile(next);
  }
  if(!saveProfileRegistry())toast('Could not save the updated profile list.');
@@ -860,8 +966,8 @@ function solution(q){
  return setupBreakdown(q) + setupSummary(q);
 }
 function feedback(q,a,g,guided=false){const cls=g.correct?'good':g.score>0?'partial':'bad';return`<section class="feedback ${cls}" aria-label="Answer feedback">${guided?'<h2 class="guided-feedback-heading">3. Connect it to the rule</h2>':''}<div class="feedback-title"><strong>${g.correct?'✓ Correct. Nice work.':g.score>0?'Partly correct. Check the highlighted inputs.':'Let’s look at the reasoning.'}</strong><span class="chip">${fmt(g.score,2)} / ${q.points}</span></div><p>${E(q.type==='mcq'?g.explanation:'The setup and reason for each entry are shown under the inputs.')}</p>${q.type==='mcq'?'':setupSummary(q)}<p id="edited-feedback" class="smalltext" hidden>Answer edited since this check. Check again to update the feedback.</p><details class="solution" ${a.revealed?'open':''}><summary>${q.type==='mcq'?'See the correct answer and worked explanation':'See the full worked setup'}</summary><div class="solution-content">${solution(q)}</div></details></section>`;}
-function renderExam(){screen='exam';if(!active)return renderHome();const q=current(),a=response(q);const guided=bottomUp&&active.mode==='practice';if(!hasAnswer(q,a))a.confidence='';const g=a.shown&&!a.dirty?gradeQuestion(q,a.answers):null;$('#app').innerHTML=header(true)+`<main id="main" class="wrap exam-layout ${isNavOpen()?'nav-is-open':'nav-is-closed'}"><aside class="left-rail"><button class="nav-home wide" data-action="home">${icon('home')}Home</button><nav id="question-navigator" class="exam-nav ${isNavOpen()?'open':''}" aria-label="Exam questions" ${isNavOpen()?'':'hidden'}>${nav()}</nav></aside><section class="exam-main"><div class="exam-overline"><button class="small mobile-nav-toggle" data-action="nav-toggle" aria-controls="question-navigator" aria-expanded="${isNavOpen()}">${icon('grid')}Questions</button><span>Question ${active.position+1} of ${active.exam.questions.length}</span><span id="timer-mobile" class="timer mobile-timer"></span><span>${active.exam.kind==='quick'?'Quick Study':active.mode==='exam'?'Exam mode':'Practice mode'} · <strong>${q.points} points</strong></span></div><article class="card question-card" aria-labelledby="question-title"><div class="question-heading"><div><span class="eyebrow">Module ${TOPICS[q.topic].module} · ${E(TOPICS[q.topic].title)}</span><h1 id="question-title">${questionNo(q)}. ${E(q.title)}</h1></div><button class="iconbtn ${a.flag?'active':''}" data-action="flag" aria-pressed="${!!a.flag}" aria-label="${a.flag?'Unflag':'Flag'} this question" title="Flag for review">${icon('flag')}</button></div>${setupNotice(q)}${questionBody(q,a,g,guided)}<div class="confidence" role="group" aria-label="Confidence in this answer"><span>How sure are you? <span class="smalltext">Optional</span></span>${['Confident','Unsure','Guessing'].map(c=>`<button data-action="confidence" data-value="${c}" aria-pressed="${a.confidence===c}" class="${a.confidence===c?'active':''}" ${hasAnswer(q,a)?'':'disabled title="Enter an answer first"'}>${c}</button>`).join('')}</div>${a.hints?`<section class="hint-box" aria-label="Question hints"><h3>Hint${a.hints>1?'s':''} for this question</h3>${questionHints(q).slice(0,a.hints).map((h,i)=>`<p><strong>${i+1}.</strong> ${E(h)}</p>`).join('')}${operationHints(q)}${a.hints<questionHints(q).length?'<button class="small" data-action="hint" style="margin-top:14px">Another hint</button>':'<button class="small" data-action="reveal" style="margin-top:14px">Show worked solution</button>'}</section>`:''}${g?feedback(q,a,g,guided):a.revealed?`<section class="feedback partial">${guided?'<h2 class="guided-feedback-heading">3. Connect it to the rule</h2>':'<h3>Worked solution</h3>'}<div class="solution-content" style="margin-top:15px">${solution(q)}</div></section>`:''}<div class="question-meta"><span>Review PDF · pp. ${E(q.source.pages)}</span><button class="linkbtn question-source" data-action="source">What to review</button>${active.mode==='practice'?'<button class="linkbtn" data-action="replace">Fresh variation of this question</button>':''}</div></article><div class="question-foot"><button data-action="previous" ${active.position===0?'disabled':''}>Previous</button><span class="smalltext muted">Saved on this device</span>${active.position===active.exam.questions.length-1?'<button class="primary" data-action="finish">Finish & review</button>':'<button class="primary" data-action="next">Next question</button>'}</div></section></main>`;$('#floating').innerHTML=`<div class="floating-dock" role="group" aria-label="Current question tools"><button data-action="hint" ${active.mode==='exam'?'disabled title="Hints are available in practice mode"':''}>${icon('hint')}Hint${a.hints?' ('+a.hints+')':''}</button><button class="primary" data-action="check" ${active.mode==='exam'?'disabled title="Submit the exam to see answers and explanations"':''}>${icon('check')}Check answer</button><button class="dock-finish" data-action="finish">${icon('flag')}Finish & review</button></div>`;linkCourseTerms($('#app'));syncFrozenQuestion();updateTimer();}
-function showModal(title,body,actions=''){const d=$('#modal');modalConfirm=null;d.innerHTML=`<div class="modal-head"><h2 id="modal-title">${E(title)}</h2><button class="iconbtn ghost" data-action="close-modal" aria-label="Close dialog">${icon('close')}</button></div>${body}${actions?`<div class="modal-actions">${actions}</div>`:''}`;linkCourseTerms(d);if(!d.open)d.showModal();}
+function renderExam(){screen='exam';if(!active)return renderHome();const q=current(),a=response(q);const guided=bottomUp&&active.mode==='practice';if(!hasAnswer(q,a))a.confidence='';const g=a.shown&&!a.dirty?gradeQuestion(q,a.answers):null;$('#app').innerHTML=header(true)+`<main id="main" class="wrap exam-layout ${isNavOpen()?'nav-is-open':'nav-is-closed'}"><aside class="left-rail"><button class="nav-home wide" data-action="home">${icon('home')}Home</button><nav id="question-navigator" class="exam-nav ${isNavOpen()?'open':''}" aria-label="Exam questions" ${isNavOpen()?'':'hidden'}>${nav()}</nav></aside><section class="exam-main"><div class="exam-overline"><button class="small mobile-nav-toggle" data-action="nav-toggle" aria-controls="question-navigator" aria-expanded="${isNavOpen()}">${icon('grid')}Questions</button><span>Question ${active.position+1} of ${active.exam.questions.length}</span><span id="timer-mobile" class="timer mobile-timer"></span><span>${active.exam.kind==='quick'?'Quick Study':active.mode==='exam'?'Exam mode':'Practice mode'} · <strong>${q.points} points</strong></span></div><article class="card question-card" aria-labelledby="question-title"><div class="question-heading"><div><span class="eyebrow">Module ${TOPICS[q.topic].module} · ${E(TOPICS[q.topic].title)}</span><h1 id="question-title">${questionNo(q)}. ${E(q.title)}</h1></div><button class="iconbtn ${a.flag?'active':''}" data-action="flag" aria-pressed="${!!a.flag}" aria-label="${a.flag?'Unflag':'Flag'} this question" title="Flag for review">${icon('flag')}</button></div>${setupNotice(q)}${questionBody(q,a,g,guided)}<div class="confidence" role="group" aria-label="Confidence in this answer"><span>How sure are you? <span class="smalltext">Optional</span></span>${['Confident','Unsure','Guessing'].map(c=>`<button data-action="confidence" data-value="${c}" aria-pressed="${a.confidence===c}" class="${a.confidence===c?'active':''}" ${hasAnswer(q,a)?'':'disabled title="Enter an answer first"'}>${c}</button>`).join('')}</div>${a.hints?`<section class="hint-box" aria-label="Question hints"><h3>Hint${a.hints>1?'s':''} for this question</h3>${questionHints(q).slice(0,a.hints).map((h,i)=>`<p><strong>${i+1}.</strong> ${E(h)}</p>`).join('')}${operationHints(q)}${a.hints<questionHints(q).length?'<button class="small" data-action="hint" style="margin-top:14px">Another hint</button>':'<button class="small" data-action="reveal" style="margin-top:14px">Show worked solution</button>'}</section>`:''}${g?feedback(q,a,g,guided):a.revealed?`<section class="feedback partial">${guided?'<h2 class="guided-feedback-heading">3. Connect it to the rule</h2>':'<h3>Worked solution</h3>'}<div class="solution-content" style="margin-top:15px">${solution(q)}</div></section>`:''}<div class="question-meta"><span>Review PDF · pp. ${E(q.source.pages)}</span><button class="linkbtn question-source" data-action="source">What to review</button>${active.mode==='practice'?'<button class="linkbtn" data-action="replace">Fresh variation of this question</button>':''}</div></article><div class="question-foot"><button data-action="previous" ${active.position===0?'disabled':''}>Previous</button><span class="smalltext muted"><span data-cloud-status>${E(cloudSync?.status||'Saved on this device')}</span></span>${active.position===active.exam.questions.length-1?'<button class="primary" data-action="finish">Finish & review</button>':'<button class="primary" data-action="next">Next question</button>'}</div></section></main>`;$('#floating').innerHTML=`<div class="floating-dock" role="group" aria-label="Current question tools"><button data-action="hint" ${active.mode==='exam'?'disabled title="Hints are available in practice mode"':''}>${icon('hint')}Hint${a.hints?' ('+a.hints+')':''}</button><button class="primary" data-action="check" ${active.mode==='exam'?'disabled title="Submit the exam to see answers and explanations"':''}>${icon('check')}Check answer</button><button class="dock-finish" data-action="finish">${icon('flag')}Finish & review</button></div>`;linkCourseTerms($('#app'));syncFrozenQuestion();updateTimer();}
+function showModal(title,body,actions=''){const d=$('#modal');d.classList.remove('profile-picker-dialog','profile-picker-required');modalConfirm=null;d.innerHTML=`<div class="modal-head"><h2 id="modal-title">${E(title)}</h2><button class="iconbtn ghost" data-action="close-modal" aria-label="Close dialog">${icon('close')}</button></div>${body}${actions?`<div class="modal-actions">${actions}</div>`:''}`;linkCourseTerms(d);if(!d.open)d.showModal();}
 function confirmAction(title,body,label,fn){showModal(title,`<p>${body}</p>`,`<button data-action="close-modal">Cancel</button><button class="primary" data-action="confirm">${E(label)}</button>`);modalConfirm=fn;}
 function check(){
  if (active.mode !== 'practice') return;
@@ -979,7 +1085,7 @@ document.addEventListener('click',async e=>{const b=e.target.closest('[data-acti
   b.setAttribute('aria-checked', String(bottomUp));
   const state = b.querySelector('[data-study-layout-state]');
   if (state) state.textContent = bottomUp ? 'On' : 'Off';
-  try { localStorage.setItem(BOTTOM_UP, bottomUp ? 'on' : 'off'); } catch {}
+  try { studyStorage.setItem(BOTTOM_UP, bottomUp ? 'on' : 'off'); } catch {}
   if (termDeckReady) {
    termRevealed = false;
    if (screen === 'terms') {beginLearnSession();renderTermResults();}
@@ -998,16 +1104,25 @@ document.addEventListener('click',async e=>{const b=e.target.closest('[data-acti
  }
  case'term-flip':case'term-next':case'term-previous':case'term-shuffle':redrawTermCard(a);break;
  case'study-profiles':showStudyProfiles();break;
+ case'profile-create':showAnimalChoices();break;
+ case'profile-manage':showStudyProfiles(profileLaunchRequired,b.dataset.manage==='true');break;
+ case'profile-create-choice':if(Object.hasOwn(learnProfiles.profiles,b.dataset.profile))toast('That animal is already taken.');else switchStudyProfile(b.dataset.profile);break;
+ case'device-link':if(cloudSync?.signedIn){cloudSync.sync();showDeviceLink();}else toast('Reconnect to cloud sync first.');break;
+ case'copy-device-link':{const value=cloudSync?.deviceLink();if(!value)break;try{await navigator.clipboard.writeText(value);toast('Private device link copied.');}catch{$('#device-link-input')?.focus();$('#device-link-input')?.select();toast('Select and copy the private link.');}break;}
+ case'sync-now':if(cloudSync?.signedIn){const ok=await cloudSync.sync(true);toast(ok?'Your profiles are synced.':cloudSync.status);}break;
+ case'sync-reload':location.reload();break;
+ case'export-profiles':download('Exam_Studio_all_profiles.json',fullProfileBackup());break;
+ case'import-profiles':$('#import-profiles-file').click();break;
  case'profile-select':switchStudyProfile(b.dataset.profile);break;
  case'profile-delete':requestDeleteProfile(b.dataset.profile);break;
  case'history-view':showSessionHistory(b.dataset.kind,b.dataset.id);break;
  case'history-replay':replaySession(b.dataset.kind,b.dataset.id);break;
- case'profile-open':switchStudyProfile($('#profile-letter').value);break;
+ case'profile-open':showAnimalChoices();break;
  case'match-select':case'match-hint':case'match-next':case'match-clear':updateMatch(a,b.dataset.side,b.dataset.termId);break;
  case'learn-restart':restartLearnPass();break;
  case'define-term':showTerm(b.dataset.termId);break;
  case'close-term':$('#term-dialog').close();break;
- case'theme':{const t=document.documentElement.dataset.theme==='dark'?'light':'dark';document.documentElement.dataset.theme=t;b.setAttribute('aria-pressed',String(t==='dark'));try{localStorage.setItem('exam-studio.theme',t);}catch{}break;}
+ case'theme':{const t=document.documentElement.dataset.theme==='dark'?'light':'dark';document.documentElement.dataset.theme=t;b.setAttribute('aria-pressed',String(t==='dark'));try{studyStorage.setItem('exam-studio.theme',t);}catch{}break;}
  case'mode':homeMode=b.dataset.mode;renderPractice();break;
  case'start':startAttempt(shared||freshModuleExam(),!shared&&practiceModule?'practice':homeMode);break;
  case'quick-mix-count':if(screen==='practice')setQuickMix(b.dataset.value);break;
@@ -1022,7 +1137,7 @@ document.addEventListener('click',async e=>{const b=e.target.closest('[data-acti
  case'setup-format':{
   if (setupFormat === b.dataset.format) break;
   setupFormat = b.dataset.format;
-  try { localStorage.setItem(SETUP_FORMAT, setupFormat); } catch {}
+  try { studyStorage.setItem(SETUP_FORMAT, setupFormat); } catch {}
   renderExam();
   $('[data-action=setup-format][aria-pressed=true]')?.focus({preventScroll:true});
   break;
@@ -1043,7 +1158,7 @@ document.addEventListener('click',async e=>{const b=e.target.closest('[data-acti
  case'close-cheat':closeCheat();break;
  case'finish':finish();break;
  case'confirm':{const fn=modalConfirm;$('#modal').close();modalConfirm=null;fn?.();break;}
- case'close-modal':$('#modal').close();break;
+ case'close-modal':if(profileLaunchRequired)showStudyProfiles(true);else $('#modal').close();break;
  case'source':showTopic(current().topic);break;case'topic-report':showTopic(b.dataset.topic);break;
  case'coverage':showModal('Based on your 107-page review',`<p class="muted">The full-exam blueprint covers all 14 modules. The written section preserves five TVM tables, five bond tables, ratios, FCF, WACC, and two project timelines.</p><div class="coverage-grid" style="margin-top:20px">${Object.values(TOPICS).map(t=>`<div class="coverage-card"><strong>Module ${t.module} · ${E(t.title)}</strong><p>Review pp. ${E(t.pages)}</p></div>`).join('')}</div>`);break;
  case'replace':confirmAction('Try a fresh variation?',`This replaces only Question ${questionNo(current())} and resets its current answer, hints, and first-check score. All other questions stay the same.`,'Replace question',()=>{const q=current(),overrides={...active.exam.overrides,[q.index]:newSeed()},updated=(active.exam.kind==='quick'?makeQuickExam:makeExam)(active.exam.seed,overrides,active.exam.only);active.exam.questions[active.position]=asSetupQuestion(updated.questions.find(x=>x.index===q.index));active.exam.overrides=overrides;delete active.responses[q.id];setUrl(active.exam);persist(true);renderExam();});break;
@@ -1106,7 +1221,35 @@ function renderLandingRoute() {
  } else renderHome();
 }
 document.addEventListener('visibilitychange',()=>{if(practiceClock||screen==='exam')persist(true);});
-window.addEventListener('beforeunload',()=>persist(true));setInterval(updateTimer,1000);renderLandingRoute();
+window.addEventListener('beforeunload',()=>persist(true));window.addEventListener('pagehide',()=>{persistLearnProgress();persist(true);});setInterval(updateTimer,1000);
+try{profileLaunchRequired=!sessionStorage.getItem(profileSessionKey)||!profileChosen;}catch{profileLaunchRequired=!profileChosen;}
+if(profileLaunchRequired)renderHome();else renderLandingRoute();
+if(profileLaunchRequired&&location.hash!=='#import-profiles')showStudyProfiles(true);
+$('#modal').addEventListener('cancel',event=>{
+ if(profileLaunchRequired){event.preventDefault();showStudyProfiles(true);}
+});
+if(cloudSync?.signedIn){
+ cloudSync.beforeSnapshot=()=>{if(screen==='terms')persistLearnProgress();if(screen==='exam')persist(true);};
+ cloudSync.onMerge=refreshSyncedAccount;
+ cloudSync.start();
+ // One-time migration from the original GitHub-hosted app. No data is
+ // transmitted without the user explicitly choosing to move profiles.
+ if(location.hash==='#import-profiles'&&window.opener){
+  const oldOrigin='https://anhquant.github.io';
+  const importFromOld=event=>{
+   if(event.origin!==oldOrigin||event.source!==window.opener||event.data?.kind!=='exam-studio-profile-transfer')return;
+   window.removeEventListener('message',importFromOld);
+   try{ingestProfileBackup(event.data.backup);history.replaceState({},'',location.pathname);window.opener?.postMessage({kind:'exam-studio-imported'},oldOrigin);}catch(error){toast(error.message);}
+  };
+  window.addEventListener('message',importFromOld);
+  window.opener.postMessage({kind:'exam-studio-import-ready'},oldOrigin);
+ }
+}
+$('#import-profiles-file')?.addEventListener('change',async event=>{
+ const file=event.target.files?.[0];if(!file)return;
+ try{if(file.size>8_000_000)throw Error('Choose a backup smaller than 8 MB.');ingestProfileBackup(JSON.parse(await file.text()));}
+ catch(error){toast(error.message);}event.target.value='';
+});
 // Original, lightweight PRISM-inspired cursor lens. No WebGL loop or external assets.
 function initPrismButtonHover(){
  const motion=matchMedia('(hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference)');

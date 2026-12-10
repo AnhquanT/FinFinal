@@ -38,3 +38,12 @@ Preserve the V1 generators for old share links if introducing a V2 bank. Full sn
 V2 is the second user-facing version. Internal fixes during preparation are part of its validation, not separate releases.
 
 V2 control fixes add explicit flag/confidence states, optional confidence deselection, a working navigator disclosure, Home above the left navigator, and Finish & review in the floating dock. All current questions are conceptual or setup-only; unevaluated arithmetic is accepted. The periodic-rate MC item now presents expressions. Existing saved questions are adapted to the same setup-only instructions on load.
+
+## Cross-device profiles
+
+The hosted build uses the same Exam Studio frontend as the GitHub Pages app, plus a D1-backed Worker API. Profiles are 26 original monochrome animal glyphs; internal A–Z IDs are retained for compatibility (A = Monkey). No account signup or password is required. A browser generates a random private device link, and the same link restores that group of profiles on another device. Ordinary exam/share links never include that private token. The old browser-local registry and attempts are migrated once on the same origin.
+
+Cloud writes use revision checks and three-way merges. Deletion is synced to linked devices. Keep the private link secret; it grants access to the corresponding group. Browser-cache and backup exports remain available for interrupted connections; per-account cloud snapshots have an 8 MB request cap.
+
+Build the Worker: `node scripts/build-worker.mjs`.
+Test the sync layer: `node --test qa/cloud-sync.test.mjs`.
