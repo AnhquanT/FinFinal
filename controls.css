@@ -165,3 +165,21 @@
   .term-card-actions button{padding-inline:10px;font-size:.875rem}
  }
 }
+
+@layer controls {
+ .setup-format{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 10px}
+ .setup-format button{min-height:44px}
+ .setup-choice-menu{min-width:0}
+ .setup-choice-menu summary{
+  padding:11px 12px;min-height:46px;cursor:pointer;border:1px solid var(--border);
+  border-radius:9px;background:var(--card);color:var(--ink);overflow-wrap:anywhere
+ }
+ .setup-choice-menu[open] summary{border-color:var(--primary)}
+ .setup-choice-menu summary::marker{color:var(--accent)}
+ .setup-option-list{display:grid;gap:6px;margin-top:7px}
+ .setup-option-list button:not(.setup-clear){
+  justify-content:flex-start;text-align:left;overflow-wrap:anywhere;white-space:normal;
+  min-width:0;max-width:100%;padding:9px 11px
+ }
+ .setup-clear{justify-self:start;min-height:44px;padding-inline:4px}
+}

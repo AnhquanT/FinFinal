@@ -6,12 +6,16 @@ import {gradeQuestion,summarize,fmt,pct} from './engine.js';
 import {CHEAT} from './cheat.js';
 import {TERMS,matchesTerm,linkCourseTerms} from './terms.js?v=2-terms';
 import {questionHints,studyStem,setupValue,setupReason,setupConclusion,fieldOperationClue} from './question-coaching.js?v=2-terms';
+import {setupChoiceLists} from './setup-choices.js?v=2-choices';
 
 const $=s=>document.querySelector(s),E=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const icon=(name)=>`<svg class="icon" viewBox="0 0 24 24" aria-hidden="true">${({book:'<path d="M4 4h12a4 4 0 0 1 4 4v13H7a3 3 0 0 1-3-3V4Z"/><path d="M4 17h16M9 8h6M9 12h4"/>',sun:'<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5 19 19M5 19l1.5-1.5M17.5 6.5 19 5"/>',close:'<path d="m6 6 12 12M6 18 18 6"/>',hint:'<path d="M9 18h6M10 21h4M8.5 14.5a6 6 0 1 1 7 0c-1 .7-1.5 1.5-1.5 3.5h-4c0-2-.5-2.8-1.5-3.5Z"/>',check:'<path d="m5 12 4 4L19 6"/>',flag:'<path d="M5 21V3h13l-3 5 3 5H5"/>',grid:'<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>',share:'<path d="M12 16V3m-4 4 4-4 4 4M5 12v8h14v-8"/>',home:'<path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1V10Z"/>',clock:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>'})[name]||''}</svg>`;
 const STORAGE='exam-studio.bus170.v1';let db={attempts:[],activeId:null},active=null,screen='home',homeMode='practice',shared=null,saveTimer,toastTimer,modalConfirm=null,storageWarned=false,navOpen=null;
 try{const raw=localStorage.getItem(STORAGE);if(raw){const x=JSON.parse(raw);if(Array.isArray(x.attempts)){db={attempts:x.attempts.filter(validAttempt),activeId:x.activeId};active=db.attempts.find(a=>a.id===db.activeId)||null;}}}catch{}
 for(const attempt of db.attempts)attempt.exam=setupExam(attempt.exam);
+const SETUP_FORMAT = 'exam-studio.setup-format';
+let setupFormat = 'typed';
+try { if (localStorage.getItem(SETUP_FORMAT) === 'choices') setupFormat = 'choices'; } catch {}
 try{shared=examFromParams(new URLSearchParams(location.search));}catch(err){setTimeout(()=>toast(err.message),100);}
 try{document.documentElement.dataset.theme=localStorage.getItem('exam-studio.theme')||(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light');}catch{}
 function toast(text){$('#toast').textContent=text;$('#toast').classList.add('visible');clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('#toast').classList.remove('visible'),3800);}
@@ -200,12 +204,43 @@ function mcqOptions(q, a) {
 function startAttempt(exam,mode=homeMode){closeCheat(false);exam=setupExam(exam);navOpen=null;if(exam.kind==='quick')mode='practice';persist(true);active={id:newSeed()+'-'+Date.now(),exam:structuredClone(exam),responses:{},mode,position:0,started:Date.now(),updated:Date.now(),deadline:mode==='exam'?Date.now()+COURSE.examMinutes*60000:null,finished:false};screen='exam';shared=null;setUrl(exam);persist(true);renderExam();window.scrollTo(0,0);}
 function nav(){const qs=active.exam.questions,attempted=qs.filter(q=>gradeQuestion(q,response(q).answers).answered).length;return`<h2>Question navigator</h2><p class="smalltext muted">${attempted} of ${qs.length} attempted</p><div class="progress-track" role="progressbar" aria-label="Questions attempted" aria-valuenow="${attempted}" aria-valuemin="0" aria-valuemax="${qs.length}"><span style="width:${attempted/qs.length*100}%"></span></div>${['mcq','written'].map(type=>{const group=qs.map((q,i)=>({q,i})).filter(x=>type==='mcq'?x.q.type==='mcq':x.q.type!=='mcq');return group.length?`<div class="nav-label">${type==='mcq'?'Conceptual':'Written setups'}</div><div class="question-grid">${group.map(({q,i})=>{const a=response(q),g=gradeQuestion(q,a.answers);const status=a.shown&&!a.dirty?(g.correct?'checked-good':'checked-bad'):g.answered?'answered':'';return`<button data-action="jump" data-index="${i}" class="${status} ${i===active.position?'current':''} ${a.flag?'flagged':''}" aria-label="Question ${questionNo(q)}${a.flag?', flagged':''}${a.shown&&!a.dirty?g.correct?', correct':', needs review':''}" ${i===active.position?'aria-current="step"':''}>${questionNo(q)}</button>`;}).join('')}</div>`:'';}).join('')}<p class="nav-legend">Outlined: current · Shaded: attempted<br>Green: correct · Red: review · Corner dot: flagged</p><button class="small wide" data-action="share" style="margin-top:13px">Copy this exam link</button>`;}
 function statementHTML(d){const p=d.prior;const rows=[['Cash and cash equivalents',d.cash,p.cash],['Accounts receivable',d.ar,p.ar],['Inventories',d.inv,p.inv],['Total current assets',d.ca,p.ca,true],['Net property, plant & equipment',d.ppe,p.ppe],['Total assets',d.assets,p.assets,true],['Accounts payable',d.ap,p.ap],['Accruals',d.accr,p.accr],['Notes payable',d.notes,p.notes],['Total current liabilities',d.cl,p.cl,true],['Long-term debt',d.ltd,p.ltd],['Common stock',d.common,p.common],['Retained earnings',d.retained,p.retained],['Total common equity',d.equity,p.equity,true]];return`<h3>${E(d.name)} · income statement</h3><p class="smalltext muted">Amounts in thousands of dollars. Use 2026 values for current-year ratios.</p><table><thead><tr><th>Income statement</th><th class="num">2026</th></tr></thead><tbody>${[['Sales',d.sales],['Cost of goods sold',d.cogs],['EBITDA',d.ebitda],['Depreciation & amortization',d.dep],['EBIT',d.ebit],['Interest expense',d.interest],['EBT',d.ebt],[`Taxes (${pct(d.tax)})`,d.taxes],['Net income',d.ni]].map(([a,b])=>`<tr><td>${E(a)}</td><td class="num">${fmt(b)}</td></tr>`).join('')}</tbody></table>${d.shares?`<p class="smalltext" style="margin-top:15px"><strong>Market inputs:</strong> ${fmt(d.shares)} thousand common shares outstanding; share price ${fmt(d.price)}. Income and equity amounts above are in thousands.</p>`:""}<h3>Balance sheet</h3><table><thead><tr><th>Balance sheet</th><th class="num">2026</th><th class="num">2025</th></tr></thead><tbody>${rows.map(([a,b,c,total])=>`<tr ${total?'class="total"':''}><td>${E(a)}</td><td class="num">${fmt(b)}</td><td class="num">${fmt(c)}</td></tr>`).join('')}</tbody></table>`;}
+function setupInput(qField, answers, describedBy, choices) {
+ const id = E(qField.id);
+ const value = String(answers[qField.id] ?? '');
+ const attributes = ' id="answer-' + id + '" aria-labelledby="label-' + id;
+ if (!choices) {
+  return '<input' + attributes + '" data-field="' + id + '" class="' + (qField.kind === 'formula' ? 'formula-input' : '') +
+   '" aria-describedby="' + describedBy + '" type="text" autocomplete="off" spellcheck="false" value="' + E(value) +
+   '" placeholder="' + (qField.kind === 'formula' ? 'Excel formula' : 'Value or expression') + '">';
+ }
+ const entered = Object.hasOwn(answers, qField.id);
+ const selected = entered ? choices.find(option => option.value === value) : null;
+ const shownValue = selected?.label ?? (entered ? (value || 'Leave blank') : 'Choose an input');
+ return '<details class="setup-choice-menu"><summary' + attributes + ' choice-' + id +
+  '" aria-describedby="' + describedBy + '"><span id="choice-' + id + '">' + E(shownValue) + '</span></summary>' +
+  '<div class="setup-option-list" role="group" aria-labelledby="label-' + id + '">' +
+  choices.map(option => '<button type="button" data-action="setup-select" data-setup-id="' + id +
+   '" data-value="' + E(option.value) + '" aria-pressed="' + (entered && value === option.value) + '">' + E(option.label) + '</button>').join('') +
+  (entered ? '<button type="button" class="linkbtn setup-clear" data-action="setup-clear" data-setup-id="' + id + '">Clear selection</button>' : '') +
+  '</div></details>';
+}
+
+function setupFormatControl() {
+ return '<div class="setup-format" role="group" aria-label="Setup answer format">' +
+  '<button type="button" class="small" data-action="setup-format" data-format="typed" aria-pressed="' + (setupFormat === 'typed') + '">Type inputs</button>' +
+  '<button type="button" class="small" data-action="setup-format" data-format="choices" aria-pressed="' + (setupFormat === 'choices') + '">Multiple choice</button></div>';
+}
+
 function inputs(q,a,g){
- const guidance = q.type === 'table'
+ const choosing = setupFormat === 'choices';
+ const choices = choosing ? setupChoiceLists(q) : null;
+ const guidance = choosing
+  ? q.type === 'table' ? 'Choose an input for each row. Select Leave blank for the one unknown.' : 'Choose a value or unevaluated setup for each row.'
+  : q.type === 'table'
   ? 'Leave only the unknown cell blank. Use 0 for a known absent payment or balance. Rates accept 5%, .05, or 5.'
   : q.type === 'project' ? 'Use 0 for zero-flow years. In Excel formulas, enter numbers without thousands commas.'
   : 'Enter numerical expressions with parentheses where needed. Equivalent expressions are accepted.';
- return '<p id="input-guidance" class="smalltext muted setup-input-guidance">' + E(guidance) + '</p>' +
+ return setupFormatControl() + '<p id="input-guidance" class="smalltext muted setup-input-guidance">' + E(guidance) + '</p>' +
   '<div class="input-grid"><div class="input-grid-header"><span>' + (q.type === 'table' ? 'Variable' : 'Component') +
   '</span><span>Your input</span></div>' + q.fields.map(field => {
    const id = E(field.id);
@@ -217,10 +252,7 @@ function inputs(q,a,g){
     '<span class="field-setup-line">' + E(setupReason(q, field)) + '</span></div>' : '';
    return '<div class="input-row ' + (grade ? (grade.correct ? 'good' : 'bad') : '') + '">' +
     '<span id="label-' + id + '" class="setup-field-label">' + E(field.label) + '</span>' +
-    '<input id="answer-' + id + '" data-field="' + id + '" class="' + (field.kind === 'formula' ? 'formula-input' : '') +
-    '" aria-labelledby="label-' + id + '" aria-describedby="' + (grade ? 'feedback-' + id : 'input-guidance') +
-    '" type="text" autocomplete="off" spellcheck="false" value="' + E(a.answers[field.id] ?? '') +
-    '" placeholder="' + (field.kind === 'formula' ? 'Excel formula' : 'Value or expression') + '">' + feedback + '</div>';
+    setupInput(field, a.answers, grade ? 'feedback-' + id : 'input-guidance', choices?.get(field.id)) + feedback + '</div>';
   }).join('') + '</div>';
 }
 function solution(q){
@@ -228,7 +260,7 @@ function solution(q){
  return setupBreakdown(q) + setupSummary(q);
 }
 function feedback(q,a,g){const cls=g.correct?'good':g.score>0?'partial':'bad';return`<section class="feedback ${cls}" aria-label="Answer feedback"><div class="feedback-title"><strong>${g.correct?'✓ Correct. Nice work.':g.score>0?'Partly correct. Check the highlighted inputs.':'Let’s look at the reasoning.'}</strong><span class="chip">${fmt(g.score,2)} / ${q.points}</span></div><p>${E(q.type==='mcq'?g.explanation:'The setup and reason for each entry are shown under the inputs.')}</p>${q.type==='mcq'?'':setupSummary(q)}<p id="edited-feedback" class="smalltext" hidden>Answer edited since this check. Check again to update the feedback.</p><details class="solution" ${a.revealed?'open':''}><summary>${q.type==='mcq'?'See the correct answer and worked explanation':'See the full worked setup'}</summary><div class="solution-content">${solution(q)}</div></details></section>`;}
-function renderExam(){screen='exam';if(!active)return renderHome();const q=current(),a=response(q);if(!hasAnswer(q,a))a.confidence='';const g=a.shown&&!a.dirty?gradeQuestion(q,a.answers):null;$('#app').innerHTML=header(true)+`<main id="main" class="wrap exam-layout ${isNavOpen()?'nav-is-open':'nav-is-closed'}"><aside class="left-rail"><button class="nav-home wide" data-action="home">${icon('home')}Home</button><nav id="question-navigator" class="exam-nav ${isNavOpen()?'open':''}" aria-label="Exam questions" ${isNavOpen()?'':'hidden'}>${nav()}</nav></aside><section class="exam-main"><div class="exam-overline"><button class="small mobile-nav-toggle" data-action="nav-toggle" aria-controls="question-navigator" aria-expanded="${isNavOpen()}">${icon('grid')}Questions</button><span>Question ${active.position+1} of ${active.exam.questions.length}</span><span id="timer-mobile" class="timer mobile-timer"></span><span>${active.exam.kind==='quick'?'Quick Study':active.mode==='exam'?'Exam mode':'Practice mode'} · <strong>${q.points} points</strong></span></div><article class="card question-card" aria-labelledby="question-title"><div class="question-heading"><div><span class="eyebrow">Module ${TOPICS[q.topic].module} · ${E(TOPICS[q.topic].title)}</span><h1 id="question-title">${questionNo(q)}. ${E(q.title)}</h1></div><button class="iconbtn ${a.flag?'active':''}" data-action="flag" aria-pressed="${!!a.flag}" aria-label="${a.flag?'Unflag':'Flag'} this question" title="Flag for review">${icon('flag')}</button></div><div class="setup-notice">${icon('check')}<span><strong>No calculations required.</strong> ${q.type==='mcq'?'Choose the concept or correct setup.':'Write inputs and expressions; leave arithmetic unevaluated.'}</span></div><p class="question-stem">${E(studyStem(q))}</p>${q.data?`<details class="statement-details" open><summary>View the financial statements</summary><div class="statement-wrap">${statementHTML(q.data)}</div></details>`:''}${q.type==='mcq'?mcqOptions(q,a):inputs(q,a,g)}<div class="confidence" role="group" aria-label="Confidence in this answer"><span>How sure are you? <span class="smalltext">Optional</span></span>${['Confident','Unsure','Guessing'].map(c=>`<button data-action="confidence" data-value="${c}" aria-pressed="${a.confidence===c}" class="${a.confidence===c?'active':''}" ${hasAnswer(q,a)?'':'disabled title="Enter an answer first"'}>${c}</button>`).join('')}</div>${a.hints?`<section class="hint-box" aria-label="Question hints"><h3>Hint${a.hints>1?'s':''} for this question</h3>${questionHints(q).slice(0,a.hints).map((h,i)=>`<p><strong>${i+1}.</strong> ${E(h)}</p>`).join('')}${operationHints(q)}${a.hints<questionHints(q).length?'<button class="small" data-action="hint" style="margin-top:14px">Another hint</button>':'<button class="small" data-action="reveal" style="margin-top:14px">Show worked solution</button>'}</section>`:''}${g?feedback(q,a,g):a.revealed?`<section class="feedback partial"><h3>Worked solution</h3><div class="solution-content" style="margin-top:15px">${solution(q)}</div></section>`:''}<div class="question-meta"><span>Review PDF · pp. ${E(q.source.pages)}</span><button class="linkbtn question-source" data-action="source">What to review</button>${active.mode==='practice'?'<button class="linkbtn" data-action="replace">Fresh variation of this question</button>':''}</div></article><div class="question-foot"><button data-action="previous" ${active.position===0?'disabled':''}>Previous</button><span class="smalltext muted">Saved on this device</span>${active.position===active.exam.questions.length-1?'<button class="primary" data-action="finish">Finish & review</button>':'<button class="primary" data-action="next">Next question</button>'}</div></section></main>`;$('#floating').innerHTML=`<div class="floating-dock" role="group" aria-label="Current question tools"><button data-action="hint" ${active.mode==='exam'?'disabled title="Hints are available in practice mode"':''}>${icon('hint')}Hint${a.hints?' ('+a.hints+')':''}</button><button class="primary" data-action="check" ${active.mode==='exam'?'disabled title="Submit the exam to see answers and explanations"':''}>${icon('check')}Check answer</button><button class="dock-finish" data-action="finish">${icon('flag')}Finish & review</button></div>`;linkCourseTerms($('#app'));updateTimer();}
+function renderExam(){screen='exam';if(!active)return renderHome();const q=current(),a=response(q);if(!hasAnswer(q,a))a.confidence='';const g=a.shown&&!a.dirty?gradeQuestion(q,a.answers):null;$('#app').innerHTML=header(true)+`<main id="main" class="wrap exam-layout ${isNavOpen()?'nav-is-open':'nav-is-closed'}"><aside class="left-rail"><button class="nav-home wide" data-action="home">${icon('home')}Home</button><nav id="question-navigator" class="exam-nav ${isNavOpen()?'open':''}" aria-label="Exam questions" ${isNavOpen()?'':'hidden'}>${nav()}</nav></aside><section class="exam-main"><div class="exam-overline"><button class="small mobile-nav-toggle" data-action="nav-toggle" aria-controls="question-navigator" aria-expanded="${isNavOpen()}">${icon('grid')}Questions</button><span>Question ${active.position+1} of ${active.exam.questions.length}</span><span id="timer-mobile" class="timer mobile-timer"></span><span>${active.exam.kind==='quick'?'Quick Study':active.mode==='exam'?'Exam mode':'Practice mode'} · <strong>${q.points} points</strong></span></div><article class="card question-card" aria-labelledby="question-title"><div class="question-heading"><div><span class="eyebrow">Module ${TOPICS[q.topic].module} · ${E(TOPICS[q.topic].title)}</span><h1 id="question-title">${questionNo(q)}. ${E(q.title)}</h1></div><button class="iconbtn ${a.flag?'active':''}" data-action="flag" aria-pressed="${!!a.flag}" aria-label="${a.flag?'Unflag':'Flag'} this question" title="Flag for review">${icon('flag')}</button></div><div class="setup-notice">${icon('check')}<span><strong>No calculations required.</strong> ${q.type==='mcq'?'Choose the concept or correct setup.':setupFormat==='choices'?'Choose a value or unevaluated expression for each input.':'Write inputs and expressions; leave arithmetic unevaluated.'}</span></div><p class="question-stem">${E(studyStem(q))}</p>${q.data?`<details class="statement-details" open><summary>View the financial statements</summary><div class="statement-wrap">${statementHTML(q.data)}</div></details>`:''}${q.type==='mcq'?mcqOptions(q,a):inputs(q,a,g)}<div class="confidence" role="group" aria-label="Confidence in this answer"><span>How sure are you? <span class="smalltext">Optional</span></span>${['Confident','Unsure','Guessing'].map(c=>`<button data-action="confidence" data-value="${c}" aria-pressed="${a.confidence===c}" class="${a.confidence===c?'active':''}" ${hasAnswer(q,a)?'':'disabled title="Enter an answer first"'}>${c}</button>`).join('')}</div>${a.hints?`<section class="hint-box" aria-label="Question hints"><h3>Hint${a.hints>1?'s':''} for this question</h3>${questionHints(q).slice(0,a.hints).map((h,i)=>`<p><strong>${i+1}.</strong> ${E(h)}</p>`).join('')}${operationHints(q)}${a.hints<questionHints(q).length?'<button class="small" data-action="hint" style="margin-top:14px">Another hint</button>':'<button class="small" data-action="reveal" style="margin-top:14px">Show worked solution</button>'}</section>`:''}${g?feedback(q,a,g):a.revealed?`<section class="feedback partial"><h3>Worked solution</h3><div class="solution-content" style="margin-top:15px">${solution(q)}</div></section>`:''}<div class="question-meta"><span>Review PDF · pp. ${E(q.source.pages)}</span><button class="linkbtn question-source" data-action="source">What to review</button>${active.mode==='practice'?'<button class="linkbtn" data-action="replace">Fresh variation of this question</button>':''}</div></article><div class="question-foot"><button data-action="previous" ${active.position===0?'disabled':''}>Previous</button><span class="smalltext muted">Saved on this device</span>${active.position===active.exam.questions.length-1?'<button class="primary" data-action="finish">Finish & review</button>':'<button class="primary" data-action="next">Next question</button>'}</div></section></main>`;$('#floating').innerHTML=`<div class="floating-dock" role="group" aria-label="Current question tools"><button data-action="hint" ${active.mode==='exam'?'disabled title="Hints are available in practice mode"':''}>${icon('hint')}Hint${a.hints?' ('+a.hints+')':''}</button><button class="primary" data-action="check" ${active.mode==='exam'?'disabled title="Submit the exam to see answers and explanations"':''}>${icon('check')}Check answer</button><button class="dock-finish" data-action="finish">${icon('flag')}Finish & review</button></div>`;linkCourseTerms($('#app'));updateTimer();}
 function showModal(title,body,actions=''){const d=$('#modal');modalConfirm=null;d.innerHTML=`<div class="modal-head"><h2 id="modal-title">${E(title)}</h2><button class="iconbtn ghost" data-action="close-modal" aria-label="Close dialog">${icon('close')}</button></div>${body}${actions?`<div class="modal-actions">${actions}</div>`:''}`;linkCourseTerms(d);if(!d.open)d.showModal();}
 function confirmAction(title,body,label,fn){showModal(title,`<p>${body}</p>`,`<button data-action="close-modal">Cancel</button><button class="primary" data-action="confirm">${E(label)}</button>`);modalConfirm=fn;}
 function check(){if(active.mode!=='practice')return;const q=current(),a=response(q);if(!gradeQuestion(q,a.answers).answered)return toast('Enter an answer first. Leave only the requested unknown blank.');const g=gradeQuestion(q,a.answers);a.first??={score:g.score,max:g.max,assisted:!!(a.hints||a.revealed)};a.shown=true;a.dirty=false;a.checks++;persist();renderExam();$('.feedback')?.scrollIntoView({behavior:'smooth',block:'nearest'});}
@@ -301,7 +333,25 @@ function updateTimer(){
  if(timed&&!left&&!active.finished){$('#modal').close();complete(true);toast('Time is up. Your answers were saved and your report is ready.');}
 }
 function navigate(n){if(matchMedia('(max-width:720px)').matches)navOpen=false;active.position=Math.min(active.exam.questions.length-1,Math.max(0,n));persist();renderExam();window.scrollTo(0,0);$('#question-title')?.setAttribute('tabindex','-1');$('#question-title')?.focus({preventScroll:true});}
-document.addEventListener('input',e=>{if(screen==='terms'&&e.target.id==='term-search'){termQuery=e.target.value;resetTermDeck();renderTermResults();return;}if(screen==='exam'&&e.target.matches('[data-field]')){const a=response(current());a.answers[e.target.dataset.field]=e.target.value;a.dirty=true;syncConfidence();const note=$('#edited-feedback');if(note)note.hidden=false;persist();}});
+function saveSetupEntry(id, value) {
+ const entry = response(current());
+ if (value === undefined) delete entry.answers[id];
+ else entry.answers[id] = value;
+ entry.dirty = true;
+ syncConfidence();
+ const note = $('#edited-feedback');
+ if (note) note.hidden = false;
+ persist();
+}
+
+document.addEventListener('input',e=>{
+ if (screen === 'terms' && e.target.id === 'term-search') {
+  termQuery = e.target.value;
+  resetTermDeck();
+  renderTermResults();
+ }
+ if (screen === 'exam' && e.target.matches('[data-field]')) saveSetupEntry(e.target.dataset.field, e.target.value);
+});
 document.addEventListener('change',e=>{if(screen==='terms'&&e.target.id==='term-module'){termModule=e.target.value;resetTermDeck();renderTermResults();return;}if(e.target.name==='choice'&&screen==='exam'){const a=response(current());a.answers.choice=e.target.value;a.dirty=true;persist();renderExam();}if(e.target.id==='cheat-jump')jumpToFormula(e.target.value);});
 document.addEventListener('click',async e=>{const b=e.target.closest('[data-action]');if(!b||b.disabled)return;const a=b.dataset.action;try{switch(a){
  case'home':goHome();break;
@@ -326,6 +376,24 @@ document.addEventListener('click',async e=>{const b=e.target.closest('[data-acti
  case'nav-toggle':navOpen=!isNavOpen();renderExam();if(navOpen)$('#question-navigator')?.scrollIntoView({behavior:'smooth',block:'start'});else $('[data-action=nav-toggle]')?.focus();break;
  case'flag':{const a=response(current());a.flag=!a.flag;persist();renderExam();break;}
  case'confidence':{const q=current(),a=response(q);a.confidence=hasAnswer(q,a)?a.confidence===b.dataset.value?'':b.dataset.value:'';persist();renderExam();break;}
+ case'setup-format':{
+  if (setupFormat === b.dataset.format) break;
+  setupFormat = b.dataset.format;
+  try { localStorage.setItem(SETUP_FORMAT, setupFormat); } catch {}
+  renderExam();
+  $('[data-action=setup-format][aria-pressed=true]')?.focus({preventScroll:true});
+  break;
+ }
+ case'setup-select':case'setup-clear':{
+  const id = b.dataset.setupId;
+  if (!current()?.fields?.some(field => field.id === id)) break;
+  saveSetupEntry(id, a === 'setup-clear' ? undefined : b.dataset.value);
+  renderExam();
+  const summary = document.getElementById('answer-' + id);
+  summary?.focus({preventScroll:true});
+  summary?.scrollIntoView({block:'nearest'});
+  break;
+ }
  case'check':check();break;case'hint':hint();break;
  case'reveal':{response(current()).revealed=true;persist();renderExam();$('.feedback')?.scrollIntoView({behavior:'smooth',block:'nearest'});break;}
  case'cheat':if ($('#reference').hidden) showCheat(); else closeCheat(); break;
