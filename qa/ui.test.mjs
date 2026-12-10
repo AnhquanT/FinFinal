@@ -109,3 +109,17 @@ test('formula blocks append, undo, clear, grade and explain inline in official p
  await h.click('setup-format',{format:'typed'});assert.match(h.node('#app').innerHTML,/data-field="N"/);
  await h.click('official-timed');await h.click('jump',{index:'34'});assert.doesNotMatch(h.node('#app').innerHTML,/data-action="formula-guide"/);
 });
+
+test('official practice sections launch, number written questions separately, and replay exact sets',async()=>{
+ const h=harness();await h.click('open-practice');const markup=h.node('#app').innerHTML;
+ assert.match(markup,/data-part="mcq"/);assert.match(markup,/data-part="written"/);
+ await h.click('official-part',{part:'mcq'});assert.equal(h.qa.active.exam.questions.length,30);
+ assert.match(h.node('#app').innerHTML,/Official final · Multiple choice/);
+ h.qa.complete();await h.click('retry');assert.equal(h.qa.active.exam.questions.length,30);
+ await h.click('open-practice');await h.click('official-part',{part:'written'});
+ assert.equal(h.qa.active.exam.questions.length,15);assert.equal(h.qa.current().index,30);
+ assert.match(h.node('#app').innerHTML,/Official final · Written setups/);
+ assert.match(h.node('#app').innerHTML,/id="question-title">1\./);
+ const snapshot=JSON.stringify(h.qa.active.exam.questions);h.qa.complete();await h.click('retry');
+ assert.equal(JSON.stringify(h.qa.active.exam.questions),snapshot);
+});
