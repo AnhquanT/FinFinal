@@ -1,5 +1,6 @@
 import {BANK,BLUEPRINT,TOPICS,COURSE} from './bank.js';
 import {rng,pick,integer,shuffle,fmt,pct,irr} from './engine.js';
+import {asSetupQuestion} from './setup.js?v=2-fixes';
 const money=x=>'$'+fmt(x,2);
 const names=['Cedar Systems','Harbor Labs','Juniper Manufacturing','Orion Components','Summit Supply','Maple Devices','Beacon Industries','Aster Technologies'];
 const field=(id,label,expected,reason,kind='number',extra={})=>({id,label,expected,reason,kind,...extra});
@@ -65,15 +66,17 @@ export function makeExam(seed,overrides={},only=null){seed=String(seed).toUpperC
  const d=statements(`${seed}:statements`);for(let i=0;i<15;i++){const key=30+i,qs=overrides[key]?`${seed}:${overrides[key]}`:seed;let q=i<5?tvm(`${qs}:tvm:${i}`,i):i<10?bond(`${qs}:bond:${i}`,i-5):i===10?ratio(`${qs}:ratio`,overrides[key]?statements(`${qs}:statements`):d):i===11?fcf(qs,overrides[key]?statements(`${qs}:statements`):d):i===12?wacc(`${qs}:wacc`):project(`${qs}:${i}`,i===13?'IRR':'NPV');q.id=`q${key+1}`;q.index=key;questions.push(normalize(q));}
  questions.forEach((q,i)=>q.index=i);const selected=only?questions.filter((q,i)=>only.includes(i)):questions;return{schema:1,course:COURSE.id,version:COURSE.version,seed,overrides,only,questions:selected,title:only?'Focused review':'Full practice final'};}
 export function newSeed(){const a=new Uint32Array(2);crypto.getRandomValues(a);return(a[0].toString(36)+a[1].toString(36)).toUpperCase().slice(0,10);}
-export function newQuickSeed(){const s=newSeed().padEnd(8,'0').slice(0,8);return `QS-${s.slice(0,4)}-${s.slice(4)}`;}
+export function newQuickSeed(){const s=newSeed().padEnd(8,'0').slice(0,8);return `QS5-${s.slice(0,4)}-${s.slice(4)}`;}
 export function makeQuickExam(seed,overrides={},only=null){
  seed=String(seed).trim().toUpperCase();
- if(!/^QS-[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(seed))throw Error('Quick Study codes look like QS-AB12-CD34.');
- const full=makeExam(seed,overrides),r=rng(`${seed}:quick-selection-v1`);
- const selected=shuffle(r,[...shuffle(r,full.questions.slice(0,30)).slice(0,7),...shuffle(r,full.questions.slice(30)).slice(0,3)]).map(q=>q.index);
+ if(!/^QS5?-[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(seed))throw Error('Quick Study codes look like QS5-AB12-CD34.');
+ const short=seed.startsWith('QS5-'),full=makeExam(seed,overrides),r=rng(`${seed}:quick-selection-${short?'v2':'v1'}`);
+ const conceptual=short?integer(r,1,3):7;
+ const pool=[...shuffle(r,full.questions.slice(0,30)).slice(0,conceptual),...shuffle(r,full.questions.slice(30)).slice(0,short?5-conceptual:3)];
+ const selected=(short?pool:shuffle(r,pool)).map(q=>q.index);
  const indices=only?[...new Set(only)].filter(i=>selected.includes(i)):selected;
  if(!indices.length)throw Error('This Quick Study link contains no valid questions.');
- return {...full,kind:'quick',only:only?indices:null,questions:indices.map(i=>full.questions[i]),title:only?'Focused Quick Study':'Quick Study'};
+ return {...full,kind:'quick',only:only?indices:null,questions:indices.map(i=>short?asSetupQuestion(full.questions[i]):full.questions[i]),title:only?'Focused Quick Study':'Quick Study'};
 }
 export function examParams(exam){const p=new URLSearchParams({s:exam.seed,v:'1'});if(exam.kind==='quick')p.set('m','quick');if(Object.keys(exam.overrides||{}).length)p.set('r',Object.entries(exam.overrides).map(([k,v])=>`${k}:${v}`).join(','));if(exam.only)p.set('only',exam.only.join(','));return p;}
 export function examFromParams(p){if(!p.get('s'))return null;if(p.get('v')&&p.get('v')!=='1')throw Error('This link uses an unsupported question-bank version.');const overrides={};for(const x of(p.get('r')||'').split(',')){const[k,v]=x.split(':');if(/^\d+$/.test(k)&&v&&/^[A-Z0-9-]{1,40}$/i.test(v))overrides[+k]=v;}const only=p.has('only')?p.get('only').split(',').filter(x=>/^\d+$/.test(x)).map(Number).filter(x=>x>=0&&x<45):null;if(only&&only.length===0)throw Error('This review link contains no valid questions.');return p.get('m')==='quick'?makeQuickExam(p.get('s'),overrides,only):makeExam(p.get('s'),overrides,only);}
