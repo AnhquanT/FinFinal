@@ -1,4 +1,10 @@
-# Exam Studio V1 · BUS1 170
+# Exam Studio V2 · BUS1 170
+
+Live app: https://anhquant.github.io/FinFinal/ . Source lives on `main`; GitHub Pages publishes `gh-pages` from `/(root)`. The website stays available when the owner's PC is off.
+
+V2 adds Quick Study: 10 random questions (7 conceptual and 3 written), hints/checks, detailed reports, and exact-set retries. Codes use `QS-AB12-CD34`, with a separate `m=quick` URL recipe. Short-set reports identify their limited topic coverage. V1 full-exam recipes and browser-local progress remain compatible.
+
+Phone layouts use tap-sized controls, consistent icon boxes, safe-area spacing, local table scrolling, and a floating hint/check bar. `prism.js` and `liquid.css` supply an SVG prism lens with displacement, chromatic rims, desktop pointer movement, and staggered entrances. Reduced-motion settings disable animation. Dark mode uses neutral charcoal. Question text and controls remain undistorted.
 
 An account-free, browser-local practice final grounded in the supplied 107-page final review. Full sets have 30 conceptual questions (150 points) and 15 written groups (150 points). Written groups reproduce the practice final's format: five TVM, five bonds, ratios, FCF, WACC, IRR, and NPV.
 
@@ -27,6 +33,6 @@ Preserve the V1 generators for old share links if introducing a V2 bank. Full sn
 
 ## Validation
 
-`node --test qa/engine.test.mjs` validates 500 generated exams, all answer keys, balanced statements, equivalent expressions, sign conventions, blank handling, safe parsing, NPV/IRR semantics, exact replay, isolated replacements, and snapshot restoration. Run `node build-portable.mjs` then `node --test qa/ui.test.mjs` for UI-state integration tests using a small DOM harness. These tests do not substitute for live browser/layout verification. Browser automation in the creation session was unavailable.
+`npm test` builds the portable HTML and runs 28 checks: 500 full exams, 200 Quick Study sets, answer keys, balanced statements, equivalent expressions, sign conventions, blank handling, safe parsing, NPV/IRR semantics, replay, replacements, backups, and UI state flows. SHA-256 fixtures protect V1 full-exam compatibility. UI integration tests use a small DOM harness and are supplemented by live responsive browser checks.
 
-V1 is one user-facing version. Internal fixes during preparation are part of its validation, not separate releases.
+V2 is the second user-facing version. Internal fixes during preparation are part of its validation, not separate releases.
