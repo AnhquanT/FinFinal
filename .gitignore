@@ -1,0 +1,7 @@
+source-material/
+node_modules/
+*.tar
+*.log
+qa/combined.js
+portable/
+.openai/
