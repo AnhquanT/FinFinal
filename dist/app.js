@@ -1,5 +1,6 @@
 import {COURSE,TOPICS,BANK} from './bank.js';
-import {makeExam,makeQuickExam,newQuickSeed,newSeed,examParams,examFromParams} from './finance.js?v=2-fixes';
+import {makeExam,makeQuickExam,newQuickSeed,newSeed,examParams,examFromParams,newConfiguredQuickSeed,quickSetupSlots,practiceModuleCounts} from './finance.js?v=2-practice';
+import {cleanPracticeProgress,practiceEntry,reconcilePracticeAttempts,mergePracticeProgress,practiceSummary} from './practice-progress.js?v=2-practice';
 import {prismMarkup,initLanding} from './prism.js?v=2';
 import {asSetupQuestion,setupExam} from './setup.js?v=2-fixes';
 import {gradeQuestion,summarize,fmt,pct} from './engine.js';
@@ -13,9 +14,54 @@ import {LEARN_PROFILES_KEY,MATCH_SIZE,LEARN_TABS,profileLetter,readLearnProfiles
 
 const $=s=>document.querySelector(s),E=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const icon=(name)=>`<svg class="icon" viewBox="0 0 24 24" aria-hidden="true">${({book:'<path d="M4 4h12a4 4 0 0 1 4 4v13H7a3 3 0 0 1-3-3V4Z"/><path d="M4 17h16M9 8h6M9 12h4"/>',sun:'<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5 19 19M5 19l1.5-1.5M17.5 6.5 19 5"/>',close:'<path d="m6 6 12 12M6 18 18 6"/>',hint:'<path d="M9 18h6M10 21h4M8.5 14.5a6 6 0 1 1 7 0c-1 .7-1.5 1.5-1.5 3.5h-4c0-2-.5-2.8-1.5-3.5Z"/>',check:'<path d="m5 12 4 4L19 6"/>',flag:'<path d="M5 21V3h13l-3 5 3 5H5"/>',grid:'<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>',share:'<path d="M12 16V3m-4 4 4-4 4 4M5 12v8h14v-8"/>',home:'<path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1V10Z"/>',clock:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>'})[name]||''}</svg>`;
-const STORAGE='exam-studio.bus170.v1';let db={attempts:[],activeId:null},active=null,screen='home',homeMode='practice',shared=null,saveTimer,toastTimer,modalConfirm=null,storageWarned=false,navOpen=null;
-try{const raw=localStorage.getItem(STORAGE);if(raw){const x=JSON.parse(raw);if(Array.isArray(x.attempts)){db={attempts:x.attempts.filter(validAttempt),activeId:x.activeId};active=db.attempts.find(a=>a.id===db.activeId)||null;}}}catch{}
+const STORAGE='exam-studio.bus170.v1';let db={attempts:[],activeId:null,practiceProgress:cleanPracticeProgress(null)},active=null,screen='home',homeMode='practice',shared=null,saveTimer,toastTimer,modalConfirm=null,storageWarned=false,navOpen=null;
+try{const raw=localStorage.getItem(STORAGE);if(raw){const x=JSON.parse(raw);if(Array.isArray(x.attempts)){db={attempts:x.attempts.filter(validAttempt),activeId:x.activeId,practiceProgress:cleanPracticeProgress(x.practiceProgress)};active=db.attempts.find(a=>a.id===db.activeId)||null;}}}catch{}
 for(const attempt of db.attempts)attempt.exam=setupExam(attempt.exam);
+reconcilePracticeAttempts(db.practiceProgress,db.attempts);
+const PRACTICE_PREFS='exam-studio.practice-preferences.v1';
+let practiceModule='',quickMCQPreference=3,practiceClock=null,lastPracticeSave=0;
+try{const prefs=JSON.parse(localStorage.getItem(PRACTICE_PREFS)||'{}');if(Object.hasOwn(TOPICS,prefs.module))practiceModule=prefs.module;if(Number.isInteger(prefs.mcq)&&prefs.mcq>=1&&prefs.mcq<=5)quickMCQPreference=prefs.mcq;}catch{}
+function savePracticePreferences(){try{localStorage.setItem(PRACTICE_PREFS,JSON.stringify({module:practiceModule,mcq:quickMCQPreference}));}catch{}}
+function trackPracticeTime(now=Date.now()){
+ if(practiceClock)practiceClock.entry.ms+=Math.min(5000,Math.max(0,now-practiceClock.at));
+ const q=screen==='exam'&&active&&!active.finished&&document.visibilityState!=='hidden'?current():null;
+ practiceClock=q?{entry:practiceEntry(db.practiceProgress,active,q),at:now}:null;
+}
+function quickCount(){return quickSetupSlots(practiceModule).length?quickMCQPreference:5;}
+function freshModuleExam(){
+ const ex=makeExam(newSeed());
+ if(practiceModule){ex.questions=ex.questions.filter(q=>q.topic===practiceModule);ex.only=ex.questions.map(q=>q.index);ex.title=TOPICS[practiceModule].title+' practice';}
+ return ex;
+}
+function formatPracticeTime(ms){
+ const seconds=Math.floor(ms/1000);if(seconds<60)return seconds+'s';
+ const minutes=Math.floor(seconds/60),hours=Math.floor(minutes/60);
+ return hours?hours+'h '+(minutes%60)+'m':minutes+'m';
+}
+function practiceScopePanel(){
+ const info=practiceSummary(db.practiceProgress,practiceModule);
+ const label=practiceModule?TOPICS[practiceModule].title:'All modules';
+ const mastery=info.mastery===null?'Not assessed':info.mastery+'%';
+ return '<section class="card glass-card practice-scope" aria-labelledby="practice-scope-title"><div class="practice-scope-select"><div class="eyebrow">Practice scope</div><h2 id="practice-scope-title">Choose a module</h2>'+
+  '<label for="practice-module" class="visually-hidden">Practice module</label><select id="practice-module" class="reference-jump">'+
+  '<option value=""'+(!practiceModule?' selected':'')+'>All modules</option>'+Object.entries(TOPICS).map(([id,t])=>'<option value="'+E(id)+'"'+(practiceModule===id?' selected':'')+'>'+t.module+'. '+E(t.title)+'</option>').join('')+
+  '</select><p class="smalltext muted">Applies to new practice sets; shared and saved sets stay unchanged.</p></div>'+
+  '<div class="practice-progress-metrics" aria-label="'+E(label)+' progress"><div class="practice-progress-item"><div class="practice-progress-label"><span>Mastery</span><strong>'+mastery+'</strong></div><div class="practice-meter" role="progressbar" aria-label="Unassisted first-check points" aria-valuemin="0" aria-valuemax="100" aria-valuenow="'+(info.mastery??0)+'"><span style="width:'+(info.mastery??0)+'%"></span></div><p class="smalltext muted">'+info.graded+' graded question'+(info.graded===1?'':'s')+' · First-check points without help</p></div>'+
+  '<div class="practice-progress-item"><div class="practice-progress-label"><span>Time spent</span><strong>'+formatPracticeTime(info.ms)+'</strong></div><div class="practice-meter time-meter" role="progressbar" aria-label="Share of total practice time" aria-valuemin="0" aria-valuemax="100" aria-valuenow="'+info.timeShare+'"><span style="width:'+info.timeShare+'%"></span></div><p class="smalltext muted">'+(practiceModule?info.timeShare+'% of all practice time':'Total active practice time')+'</p></div></div>'+
+  '<details class="practice-metric-help"><summary>How progress is measured</summary><p>Mastery is the percentage of points earned on first checks or submitted answers, with hints or revealed answers counted as assisted (zero mastery points). Time counts while a question is open in a visible tab. Prior first checks are included; time tracking starts with this update.</p></details></section>';
+}
+function quickMixMarkup(){
+ const count=quickCount(),available=quickSetupSlots(practiceModule).length>0;
+ return '<div class="quick-mix"><div class="quick-mix-label"><label for="quick-mcq">Multiple-choice questions</label><output id="quick-mix-value" for="quick-mcq">'+count+' / 5</output></div>'+
+ '<input id="quick-mcq" type="range" min="1" max="5" step="1" value="'+count+'"'+(available?'':' disabled')+' aria-describedby="quick-mix-summary">'+
+ '<div class="quick-mix-ticks" aria-hidden="true"><span>1</span><span>2</span><span>3</span><span>4</span><span>5</span></div>'+
+ '<p class="smalltext muted" id="quick-mix-summary">'+count+' multiple choice · '+(5-count)+' written setups'+(available?'':' · This module has no written setup templates.')+'</p></div>';
+}
+function updateQuickMix(){
+ const count=quickCount(),value=$('#quick-mix-value'),summary=$('#quick-mix-summary');
+ if(value)value.textContent=count+' / 5';
+ if(summary)summary.textContent=count+' multiple choice · '+(5-count)+' written setups'+(quickSetupSlots(practiceModule).length?'':' · This module has no written setup templates.');
+}
 const SETUP_FORMAT = 'exam-studio.setup-format';
 let setupFormat = 'typed';
 try { if (localStorage.getItem(SETUP_FORMAT) === 'choices') setupFormat = 'choices'; } catch {}
@@ -26,13 +72,13 @@ document.documentElement.dataset.studyLayout = bottomUp ? 'bottom-up' : 'standar
 try{shared=examFromParams(new URLSearchParams(location.search));}catch(err){setTimeout(()=>toast(err.message),100);}
 try{document.documentElement.dataset.theme=localStorage.getItem('exam-studio.theme')||(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light');}catch{}
 function toast(text){$('#toast').textContent=text;$('#toast').classList.add('visible');clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('#toast').classList.remove('visible'),3800);}
-function persist(now=false){clearTimeout(saveTimer);const run=()=>{if(active){const i=db.attempts.findIndex(a=>a.id===active.id);active.updated=Date.now();if(i>=0)db.attempts[i]=active;else db.attempts.unshift(active);db.activeId=active.id;}db.attempts.sort((a,b)=>(b.updated||0)-(a.updated||0));db.attempts=db.attempts.slice(0,12);try{localStorage.setItem(STORAGE,JSON.stringify(db));}catch{if(!storageWarned){storageWarned=true;toast('Browser storage is unavailable or full. Export a backup to keep this attempt.');}}};if(now)run();else saveTimer=setTimeout(run,220);}
+function persist(now=false){clearTimeout(saveTimer);const run=()=>{trackPracticeTime();if(active){const i=db.attempts.findIndex(a=>a.id===active.id);active.updated=Date.now();if(i>=0)db.attempts[i]=active;else db.attempts.unshift(active);db.activeId=active.id;}reconcilePracticeAttempts(db.practiceProgress,db.attempts);db.attempts.sort((a,b)=>(b.updated||0)-(a.updated||0));db.attempts=db.attempts.slice(0,12);try{localStorage.setItem(STORAGE,JSON.stringify(db));}catch{if(!storageWarned){storageWarned=true;toast('Browser storage is unavailable or full. Export a backup to keep this attempt.');}}};if(now)run();else saveTimer=setTimeout(run,220);}
 function setUrl(exam){const url=new URL(location.href);url.search=examParams(exam).toString();url.hash='';history.replaceState({},'',url);}
 function link(exam=active?.exam){if(!exam)return location.origin+location.pathname;const url=new URL(location.href);url.search=examParams(exam).toString();url.hash='';return url.href;}
 function response(q){return active.responses[q.id]??={answers:{},hints:0,checks:0,confidence:'',flag:false,shown:false,dirty:false};}
 function current(){return active?.exam.questions[active.position||0];}
 function questionNo(q,exam=active?.exam){return exam?.kind==='quick'?exam.questions.findIndex(x=>x.id===q.id)+1:q.index+1;}
-function goHome(){closeCheat(false);persist(true);shared=null;const url=new URL(location.href);url.search='';url.hash='';history.replaceState({},'',url);screen='home';renderHome();window.scrollTo(0,0);}
+function goHome(){closeCheat(false);screen='home';persist(true);shared=null;const url=new URL(location.href);url.search='';url.hash='';history.replaceState({},'',url);screen='home';renderHome();window.scrollTo(0,0);}
 function isNavOpen(){return navOpen??!matchMedia('(max-width:720px)').matches;}
 function hasAnswer(q,a){return q.type==='mcq'?q.options.some(o=>o.id===a.answers.choice):q.fields.some(f=>String(a.answers[f.id]??'').trim());}
 function syncConfidence(){const q=current(),a=response(q),answered=hasAnswer(q,a);if(!answered)a.confidence='';document.querySelectorAll('[data-action=confidence]').forEach(b=>{const on=a.confidence===b.dataset.value;b.disabled=!answered;b.setAttribute('aria-pressed',String(on));b.classList.toggle('active',on);});}
@@ -96,21 +142,23 @@ function openPractice(){
 }
 
 function renderPractice(){
- screen='practice';$('#floating').innerHTML='';
+ screen='practice';trackPracticeTime();$('#floating').innerHTML='';
+ const moduleInfo=practiceModuleCounts(practiceModule),moduleName=practiceModule?TOPICS[practiceModule].title:'All modules';
  const unfinished=db.attempts.find(a=>!a.finished),recent=db.attempts.filter(a=>a.finished).slice(0,4),isQuick=shared?.kind==='quick';
  $('#app').innerHTML=header()+`<main id="main" class="wrap main-home practice-page">
- ${sectionHeading('Practice','Choose a full exam, a five-question session, or one topic.')}
+ ${sectionHeading('Practice','Choose your module, question mix, and practice session.')}
+ ${practiceScopePanel()}
  ${shared?`<div class="notice shared-notice"><strong>Shared ${isQuick?'Quick Study':'exam'} ${E(shared.seed)} is ready.</strong> Try the same ${shared.questions.length} questions. Your answers stay separate.</div>`:''}
- <div class="home-grid"><section class="card start-card glass-card landing-reveal"><div class="card-title"><div><div class="eyebrow">${isQuick?'Shared Quick Study':shared?.only?'Focused review':'Full practice final'}</div><h2 style="margin-top:8px">Ready when you are.</h2></div><span class="chip">V2</span></div>
- <p class="muted">${isQuick?'A short mix of conceptual questions and written setups, with hints and instant feedback.':"30 conceptual questions and 15 written setups, modeled on your professor's exam."}</p>
- <div class="metric-row"><div class="metric"><strong>${shared?.questions.length||45}</strong><span>questions</span></div><div class="metric"><strong>${shared?shared.questions.reduce((n,q)=>n+q.points,0):300}</strong><span>points</span></div><div class="metric"><strong>${shared?new Set(shared.questions.map(q=>q.topic)).size:14}</strong><span>modules covered</span></div></div>
- ${isQuick?'<div class="quick-mode-note">Untimed · Hints and checks as you go</div>':`<div class="segmented" role="group" aria-label="Practice mode"><button data-action="mode" data-mode="practice" class="${homeMode==='practice'?'active':''}" aria-pressed="${homeMode==='practice'}">Practice<span>Hints and checks as you go</span></button><button data-action="mode" data-mode="exam" class="${homeMode==='exam'?'active':''}" aria-pressed="${homeMode==='exam'}">Exam<span>120 minutes, review at the end</span></button></div>`}
- <div class="landing-actions"><button class="primary" data-action="start">${shared?'Start this '+(isQuick?'Quick Study':'exam'):'Generate a fresh exam'}</button><button data-action="share-home">${icon('share')}Share fresh session</button></div><div class="home-foot">${icon('check')}<span>No login. Generated and graded on your device.</span></div>
- <details class="seed-details"><summary>Have an exam code?</summary><div class="seed-entry"><input id="seed-input" aria-label="Exam code" placeholder="Full exam or QS5-AB12-CD34" maxlength="40" autocapitalize="characters" spellcheck="false"><button data-action="seed-start">Open set</button></div><p class="smalltext muted code-help">New Quick Study codes start with QS5-. Previous QS- and full exam codes still work.</p></details>
+ <div class="home-grid"><section class="card start-card glass-card landing-reveal"><div class="card-title"><div><div class="eyebrow">${isQuick?'Shared Quick Study':shared?.only?'Focused review':!shared&&practiceModule?'Module practice':'Full practice final'}</div><h2 style="margin-top:8px">${!shared&&practiceModule?E(moduleName):'Ready when you are.'}</h2></div><span class="chip">V2</span></div>
+ <p class="muted">${shared?'Open the exact shared question set.':practiceModule?`${moduleInfo.conceptual} conceptual questions and ${moduleInfo.written} written setups from this module.`:"30 conceptual questions and 15 written setups, modeled on your professor's exam."}</p>
+ <div class="metric-row"><div class="metric"><strong>${shared?.questions.length??(moduleInfo.conceptual+moduleInfo.written)}</strong><span>questions</span></div><div class="metric"><strong>${shared?shared.questions.reduce((n,q)=>n+q.points,0):moduleInfo.conceptual*5+moduleInfo.written*10}</strong><span>points</span></div><div class="metric"><strong>${shared?new Set(shared.questions.map(q=>q.topic)).size:practiceModule?1:14}</strong><span>modules covered</span></div></div>
+ ${(isQuick||(!shared&&practiceModule))?'<div class="quick-mode-note">Untimed · Hints and checks as you go</div>':`<div class="segmented" role="group" aria-label="Practice mode"><button data-action="mode" data-mode="practice" class="${homeMode==='practice'?'active':''}" aria-pressed="${homeMode==='practice'}">Practice<span>Hints and checks as you go</span></button><button data-action="mode" data-mode="exam" class="${homeMode==='exam'?'active':''}" aria-pressed="${homeMode==='exam'}">Exam<span>120 minutes, review at the end</span></button></div>`}
+ <div class="landing-actions"><button class="primary" data-action="start">${shared?'Start this '+(isQuick?'Quick Study':'exam'):practiceModule?'Start module practice':'Generate a fresh exam'}</button><button data-action="share-home">${icon('share')}Share fresh session</button></div><div class="home-foot">${icon('check')}<span>No login. Generated and graded on your device.</span></div>
+ <details class="seed-details"><summary>Have an exam code?</summary><div class="seed-entry"><input id="seed-input" aria-label="Exam code" placeholder="Full exam or QS5-AB12-CD34" maxlength="40" autocapitalize="characters" spellcheck="false"><button data-action="seed-start">Open set</button></div><p class="smalltext muted code-help">Quick Study codes preserve your exact mix and module. Previous QS5-, QS-, and full exam codes still work.</p></details>
  <div class="source-note">Content comes from the <strong>107-page final review</strong>. Explanations point back to its pages. <button class="linkbtn" data-action="coverage">See coverage</button></div></section>
- <aside class="stack home-aside"><section class="card quick-card glass-card landing-reveal"><div class="quick-card-heading"><span class="feature-icon">${icon('clock')}</span><span class="chip">A shorter round</span></div><div class="eyebrow">Quick Study</div><h2>Five questions. <br>Fresh every time.</h2><p class="muted">1–3 conceptual questions, with the rest written setups. No calculations required. Get hints, check each answer, and finish with a personal study report.</p><button class="primary wide" data-action="quick-start">Start 5 questions <span aria-hidden="true">↗</span></button><p class="quick-code">Your own shareable <code>QS5-XXXX-XXXX</code> set.</p></section>
+ <aside class="stack home-aside"><section class="card quick-card glass-card landing-reveal"><div class="quick-card-heading"><span class="feature-icon">${icon('clock')}</span><span class="chip">A shorter round</span></div><div class="eyebrow">Quick Study</div><h2>Five questions. <br>Fresh every time.</h2><p class="muted">Choose the mix of conceptual questions and written setups. Always five questions, no calculations.</p>${quickMixMarkup()}<button class="primary wide" data-action="quick-start">Start 5 questions <span aria-hidden="true">↗</span></button><p class="quick-code">${E(moduleName)} · Shareable exact set</p></section>
  ${unfinished?`<section class="card action-card landing-reveal"><span class="eyebrow">Pick up where you left off</span><h3 style="margin-top:8px">${unfinished.exam.kind==='quick'?'Quick Study':'Exam'} ${E(unfinished.exam.seed)}</h3><p>${summarize(unfinished.exam,unfinished.responses).answered} of ${unfinished.exam.questions.length} questions attempted. Inputs and flags are saved.</p><button data-action="resume" data-id="${E(unfinished.id)}">Resume attempt</button></section>`:''}
- <section class="card action-card landing-reveal"><span class="eyebrow">Work on a weak spot</span><h3 style="margin-top:8px">Focus on one topic</h3><p>A short set from the same review, with immediate feedback.</p><select id="topic-select" class="reference-jump" aria-label="Choose topic">${Object.entries(TOPICS).map(([id,t])=>`<option value="${id}">${t.module}. ${E(t.title)}</option>`).join('')}</select><button style="margin-top:14px" data-action="topic-start">Start topic practice</button></section>
+
  </aside></div>
  <section class="home-bottom card landing-reveal"><div class="row between"><div><span class="eyebrow">Your attempts</span><h2 style="margin-top:7px">A record of your progress</h2></div><button class="small" data-action="notebook">Mistake notebook</button></div>${recent.length?`<div class="history-list">${recent.map(a=>{const t=summarize(a.exam,a.responses);return`<div class="history-item"><div><strong>${a.exam.kind==='quick'?'Quick Study':'Exam'} ${E(a.exam.seed)}</strong><p>${date(a.finishedAt)} · ${fmt(t.score,1)}/${t.max} · ${a.mode==='exam'?'Exam':'Practice'}</p></div><button class="small" data-action="report-history" data-id="${E(a.id)}">View report</button></div>`;}).join('')}</div>`:'<p class="muted" style="margin-top:16px">Completed attempts and study reports will appear here.</p>'}</section>
  <section class="home-bottom card transfer-card landing-reveal"><div><h3>Your practice, wherever you study</h3><p class="muted">Share an exact-set link. Move your answers and reports between devices with a backup.</p><p class="smalltext muted">After one online load, this app works offline in supported browsers.</p></div><div class="row"><button class="small" data-action="import">Import backup</button><button class="small" data-action="export-all">Export progress</button></div></section><p class="footer-note">BUS1 170 · ${BANK.length} question templates + generated written problems · No accounts or analytics</p></main>`;
@@ -679,7 +727,9 @@ function retry(indices=null){const e=structuredClone(active.exam);if(indices){e.
 function printExam(report=false){const s=report?reportData().s:null;$('#print-root').innerHTML=`<h1>Exam Studio · ${report?'Study report':'Blank practice final'}</h1><p>BUS1 170 · Set ${E(active.exam.seed)} · ${active.exam.questions.length} questions · ${active.exam.questions.reduce((s,q)=>s+q.points,0)} points</p><p>Exact-set retry link: ${E(link())}</p>${report?`<p><strong>Latest score: ${fmt(s.score,1)}/${s.max}.</strong> Written partial credit is a practice rubric.</p>${reportData().priorities.map(t=>`<h3>${E(TOPICS[t.id].title)} · review pp. ${E(TOPICS[t.id].pages)}</h3><ul>${TOPICS[t.id].study.map(x=>`<li>${E(x)}</li>`).join('')}</ul>`).join('')}`:''}${active.exam.questions.map((q,i)=>`<section class="print-question"><h2>${questionNo(q)}. ${E(q.title)} (${q.points} points)</h2>${report?reviewBody(s.rows[i]):`<p>${E(studyStem(q))}</p>${q.data?statementHTML(q.data):''}${q.type==='mcq'?q.options.map((o,j)=>`<div class="print-choice">${String.fromCharCode(65+j)}. ${E(o.text)}</div>`).join(''):`<table><thead><tr><th>Component</th><th>Your input</th></tr></thead><tbody>${q.fields.map(f=>`<tr><td>${E(f.label)}</td><td style="width:50%"><div class="print-blank"></div></td></tr>`).join('')}</tbody></table>`}`}</section>`).join('')}`;window.print();}
 function notebook(){const rows=[];for(const a of db.attempts){for(const r of summarize(a.exam,a.responses).rows){if(r.first&&r.first.score<r.q.points)rows.push({a,r});}}showModal('Mistake notebook',rows.length?`<p class="muted">First-check mistakes from your saved attempts. Open a report to see the full question, answer options, and retry controls.</p><div class="history-list">${rows.slice(0,40).map(({a,r})=>`<div class="history-item"><div><strong>${E(TOPICS[r.q.topic].title)}</strong><p>Set ${E(a.exam.seed)} · Q${questionNo(r.q,a.exam)} · First check ${fmt(r.first.score,1)}/${r.q.points}</p></div><button class="small" data-action="report-history" data-id="${E(a.id)}">Review</button></div>`).join('')}</div>`:'<p class="muted">Your first-check mistakes will collect here as you practice. Hints and later improvements stay recorded separately.</p>');}
 function updateTimer(){
+ trackPracticeTime();
  if(screen!=='exam'||!active)return;
+ if(practiceClock&&Date.now()-lastPracticeSave>=15000){lastPracticeSave=Date.now();persist(true);}
  const timed=active.mode==='exam',left=timed?Math.max(0,active.deadline-Date.now()):0;
  const text=timed?`${Math.floor(left/60000).toString().padStart(2,'0')}:${Math.floor(left/1000%60).toString().padStart(2,'0')}`:'Untimed';
  for(const id of ['#timer','#timer-mobile']){const t=$(id);if(t){t.textContent=text;t.classList.toggle('urgent',timed&&left<10*60000);}}
@@ -698,6 +748,7 @@ function saveSetupEntry(id, value) {
 }
 
 document.addEventListener('input',e=>{
+ if(screen==='practice'&&e.target.id==='quick-mcq'&&quickSetupSlots(practiceModule).length){quickMCQPreference=Math.max(1,Math.min(5,Number(e.target.value)||3));savePracticePreferences();updateQuickMix();return;}
  if (screen === 'terms' && e.target.id === 'term-search') {
   termQuery = e.target.value;
   resetTermDeck();
@@ -705,7 +756,7 @@ document.addEventListener('input',e=>{
  }
  if (screen === 'exam' && e.target.matches('[data-field]')) saveSetupEntry(e.target.dataset.field, e.target.value);
 });
-document.addEventListener('change',e=>{if(screen==='terms'&&e.target.id==='term-module'){termModule=e.target.value;resetTermDeck();renderTermResults();return;}if(e.target.name==='choice'&&screen==='exam'){const a=response(current());a.answers.choice=e.target.value;a.dirty=true;persist();renderExam();}if(e.target.id==='cheat-jump')jumpToFormula(e.target.value);});
+document.addEventListener('change',e=>{if(screen==='practice'&&e.target.id==='practice-module'){practiceModule=Object.hasOwn(TOPICS,e.target.value)?e.target.value:'';savePracticePreferences();renderPractice();$('#practice-module')?.focus({preventScroll:true});return;}if(screen==='terms'&&e.target.id==='term-module'){termModule=e.target.value;resetTermDeck();renderTermResults();return;}if(e.target.name==='choice'&&screen==='exam'){const a=response(current());a.answers.choice=e.target.value;a.dirty=true;persist();renderExam();}if(e.target.id==='cheat-jump')jumpToFormula(e.target.value);});
 document.addEventListener('click',async e=>{const b=e.target.closest('[data-action]');if(!b||b.disabled)return;const a=b.dataset.action;try{switch(a){
  case'home':goHome();break;
  case'toggle-bottom-up':{
@@ -741,8 +792,8 @@ document.addEventListener('click',async e=>{const b=e.target.closest('[data-acti
  case'close-term':$('#term-dialog').close();break;
  case'theme':{const t=document.documentElement.dataset.theme==='dark'?'light':'dark';document.documentElement.dataset.theme=t;b.setAttribute('aria-pressed',String(t==='dark'));try{localStorage.setItem('exam-studio.theme',t);}catch{}break;}
  case'mode':homeMode=b.dataset.mode;renderPractice();break;
- case'start':startAttempt(shared||makeExam(newSeed()));break;
- case'quick-start':startAttempt(makeQuickExam(newQuickSeed()),'practice');break;
+ case'start':startAttempt(shared||freshModuleExam(),!shared&&practiceModule?'practice':homeMode);break;
+ case'quick-start':startAttempt(makeQuickExam(newConfiguredQuickSeed(practiceModule,quickCount())),'practice');break;
  case'seed-start':{const val=$('#seed-input').value.trim();if(!/^[a-z0-9-]{1,40}$/i.test(val))return toast('Use an exam code containing letters, numbers, or hyphens.');startAttempt(/^QS5?-/i.test(val)?makeQuickExam(val):makeExam(val));break;}
  case'topic-start':{const id=$('#topic-select').value,ex=makeExam(newSeed());ex.only=ex.questions.filter(q=>q.topic===id).map(q=>q.index);ex.questions=ex.questions.filter(q=>q.topic===id);ex.title=TOPICS[id].title+' practice';startAttempt(ex,'practice');break;}
  case'resume':case'report-history':{const found=db.attempts.find(x=>x.id===b.dataset.id);if(!found)break;$('#modal').close();persist(true);active=found;setUrl(active.exam);persist(true);if(active.finished)renderReport();else renderExam();window.scrollTo(0,0);break;}
@@ -828,7 +879,7 @@ document.addEventListener('keydown',e=>{
 });
 document.addEventListener('toggle',e=>{if(screen==='exam'&&e.target.matches('details.solution')&&e.target.open&&!response(current()).revealed){response(current()).revealed=true;persist();}},true);
 function validAttempt(a){return a&&typeof a.id==='string'&&a.exam?.version==='1'&&a.exam?.course==='bus170'&&Array.isArray(a.exam.questions)&&a.exam.questions.length>0&&a.exam.questions.length<=45&&a.exam.questions.every(q=>/^q\d+$/.test(q.id)&&TOPICS[q.topic]&&Number.isFinite(q.points)&&q.points>0&&['mcq','table','ratios','fcf','wacc','project'].includes(q.type)&&typeof q.stem==='string'&&(q.type==='mcq'?Array.isArray(q.options)&&q.options.length>=2&&q.options.length<=5&&q.options.filter(o=>o.correct).length===1:Array.isArray(q.fields)&&q.fields.length<=20&&q.fields.every(f=>/^[A-Za-z0-9_-]+$/.test(f.id)&&['blank','type','rate','number','expression','formula'].includes(f.kind))))&&a.responses&&typeof a.responses==='object';}
-$('#import-file').addEventListener('change',async e=>{const f=e.target.files[0];if(!f)return;try{if(f.size>8e6)throw Error('Choose a backup smaller than 8 MB.');const x=JSON.parse(await f.text());if(x.kind!=='exam-studio-backup'||!Array.isArray(x.attempts)||!x.attempts.length||!x.attempts.every(validAttempt))throw Error('This is not a compatible Exam Studio finance backup.');persist(true);for(const a of x.attempts){a.exam=setupExam(a.exam);const i=db.attempts.findIndex(b=>b.id===a.id);if(i>=0)db.attempts[i]=a;else db.attempts.push(a);}active=db.attempts.find(a=>a.id===x.activeId)||x.attempts[0];persist(true);setUrl(active.exam);if(active.finished)renderReport();else renderExam();toast('Backup imported. Your questions, answers, and report are restored.');}catch(err){toast(err.message);}e.target.value='';});
+$('#import-file').addEventListener('change',async e=>{const f=e.target.files[0];if(!f)return;try{if(f.size>8e6)throw Error('Choose a backup smaller than 8 MB.');const x=JSON.parse(await f.text());if(x.kind!=='exam-studio-backup'||!Array.isArray(x.attempts)||!x.attempts.length||!x.attempts.every(validAttempt))throw Error('This is not a compatible Exam Studio finance backup.');persist(true);mergePracticeProgress(db.practiceProgress,x.practiceProgress);for(const a of x.attempts){a.exam=setupExam(a.exam);const i=db.attempts.findIndex(b=>b.id===a.id);if(i>=0)db.attempts[i]=a;else db.attempts.push(a);}active=db.attempts.find(a=>a.id===x.activeId)||x.attempts[0];persist(true);setUrl(active.exam);if(active.finished)renderReport();else renderExam();toast('Backup imported. Your questions, answers, and report are restored.');}catch(err){toast(err.message);}e.target.value='';});
 function renderLandingRoute() {
  if (shared || location.hash === '#practice') renderPractice();
  else if (location.hash === '#learn') {
@@ -836,5 +887,49 @@ function renderLandingRoute() {
   renderTermsReview();
  } else renderHome();
 }
+document.addEventListener('visibilitychange',()=>{if(practiceClock||screen==='exam')persist(true);});
 window.addEventListener('beforeunload',()=>persist(true));setInterval(updateTimer,1000);renderLandingRoute();
+// Original, lightweight PRISM-inspired cursor lens. No WebGL loop or external assets.
+function initPrismButtonHover(){
+ const motion=matchMedia('(hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference)');
+ let layer,circle,target,frame=0,lastEvent;
+ const resetTarget=()=>{if(target){target.style.removeProperty('--prism-x');target.style.removeProperty('--prism-y');target=null;}};
+ const hide=()=>{resetTarget();layer?.classList.remove('is-active');};
+ const update=()=>{
+  frame=0;const ev=lastEvent;
+  if(!motion.matches||!ev||ev.pointerType==='touch')return hide();
+  const button=ev.target?.closest?.('button:not(:disabled):not(.term-link)');
+  if(!button||!button.isConnected)return hide();
+  const rect=button.getBoundingClientRect();
+  if(rect.width<20||rect.height<20||ev.clientX<rect.left||ev.clientX>rect.right||ev.clientY<rect.top||ev.clientY>rect.bottom)return hide();
+  if(button!==target){resetTarget();target=button;button.classList.add('prism-follow');}
+  const x=ev.clientX-rect.left,y=ev.clientY-rect.top;
+  button.style.setProperty('--prism-x',((x/rect.width-.5)*3).toFixed(2)+'px');
+  button.style.setProperty('--prism-y',((y/rect.height-.5)*3).toFixed(2)+'px');
+  if(!layer){
+   layer=document.createElement('span');layer.className='prism-hover-layer';layer.setAttribute('aria-hidden','true');
+   circle=document.createElement('span');circle.className='prism-hover-circle';layer.append(circle);
+  }
+  const parent=button.closest('dialog[open]')||document.body;
+  if(layer.parentNode!==parent)parent.append(layer);
+  layer.style.left=rect.left+'px';layer.style.top=rect.top+'px';
+  layer.style.width=rect.width+'px';layer.style.height=rect.height+'px';
+  layer.style.borderRadius=getComputedStyle(button).borderRadius;
+  circle.style.left=x+'px';circle.style.top=y+'px';
+  layer.classList.add('is-active');
+ };
+ document.addEventListener('pointermove',ev=>{
+  if(!motion.matches)return;
+  lastEvent=ev;
+  if(!frame)frame=requestAnimationFrame(update);
+ },{passive:true});
+ document.addEventListener('pointerout',ev=>{
+  if(!ev.relatedTarget||!ev.relatedTarget.closest?.('button:not(:disabled):not(.term-link)'))hide();
+ },{passive:true});
+ window.addEventListener('scroll',hide,{passive:true,capture:true});
+ window.addEventListener('blur',hide);
+ motion.addEventListener?.('change',hide);
+}
+
+initPrismButtonHover();
 if('serviceWorker'in navigator&&location.protocol!=='file:')navigator.serviceWorker.register('./sw.js').catch(()=>{});
