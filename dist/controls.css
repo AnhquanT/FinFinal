@@ -601,3 +601,29 @@
 .official-full-actions{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding-top:13px;border-top:1px solid var(--border)}
 .official-full-actions .official-final-actions{flex-direction:row;flex-wrap:wrap;gap:8px}
 @media(max-width:600px){.official-part-grid{grid-template-columns:1fr;gap:9px}.official-part-option{padding:13px}.official-full-actions{align-items:start;flex-direction:column;gap:8px}.official-full-actions .official-final-actions{width:100%}.official-full-actions .official-final-actions button{flex:1 1 auto}}
+
+/* Keep navigation and checking within reach while studying long questions. */
+@layer controls {
+ :root{--dock-clearance:calc(155px + env(safe-area-inset-bottom))}
+ .floating-dock{grid-template-columns:repeat(2,minmax(0,1fr));width:min(352px,calc(100% - 2 * var(--dock-gutter)));gap:8px}
+ .floating-dock button{min-height:44px;white-space:normal;min-width:0;line-height:1.3;padding:9px 12px}
+ .floating-dock .dock-check{grid-column:1/-1;min-height:46px}
+ .floating-dock .dock-previous>span,.floating-dock .dock-next>span{font-size:1.3em;line-height:1}
+ .exam-layout,.exam-layout.nav-is-closed{padding-bottom:calc(var(--dock-clearance) + 22px)}
+ .question-foot .footer-finish{border-color:var(--accent);background:var(--accent-pale);color:var(--accent)}
+ .question-foot .footer-finish:hover{background:var(--accent-pale)}
+ .question-foot>button{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px}
+ body:has(.floating-dock) .toast{bottom:calc(var(--dock-clearance) + 8px)}
+ @media(max-width:720px){
+  :root{--dock-clearance:calc(135px + env(safe-area-inset-bottom))}
+  .floating-dock{width:min(352px,calc(100% - 2 * var(--dock-gutter)))}
+  .floating-dock button{font-size:.875rem}
+  .question-foot>button{flex:1 1 auto}
+ }
+ @media(max-height:420px){
+  :root{--dock-clearance:calc(116px + env(safe-area-inset-bottom))}
+  .floating-dock{bottom:max(8px,env(safe-area-inset-bottom));padding:6px;gap:6px}
+  .floating-dock button{min-height:38px;padding:6px 10px;font-size:.8125rem}
+  .floating-dock .dock-check{min-height:38px}
+ }
+}
