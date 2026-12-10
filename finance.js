@@ -67,8 +67,59 @@ export function makeExam(seed,overrides={},only=null){seed=String(seed).toUpperC
  questions.forEach((q,i)=>q.index=i);const selected=only?questions.filter((q,i)=>only.includes(i)):questions;return{schema:1,course:COURSE.id,version:COURSE.version,seed,overrides,only,questions:selected,title:only?'Focused review':'Full practice final'};}
 export function newSeed(){const a=new Uint32Array(2);crypto.getRandomValues(a);return(a[0].toString(36)+a[1].toString(36)).toUpperCase().slice(0,10);}
 export function newQuickSeed(){const s=newSeed().padEnd(8,'0').slice(0,8);return `QS5-${s.slice(0,4)}-${s.slice(4)}`;}
+
+const QUICK_SETUP_SLOTS = {m3:[11],m4:[10],m5:[0,1,2,3,4],m7:[5,6,7,8,9],m10:[12],m11:[13,14]};
+export function quickSetupSlots(topic='') {
+ return topic ? QUICK_SETUP_SLOTS[topic] || [] : Array.from({length:15},(_,i)=>i);
+}
+export function practiceModuleCounts(topic='') {
+ return {conceptual:topic ? BLUEPRINT[topic]||0 : 30, written:quickSetupSlots(topic).length};
+}
+export function newConfiguredQuickSeed(topic='',count=3) {
+ if (topic && !TOPICS[topic]) throw Error('Choose a valid module.');
+ if (!Number.isInteger(count)||count<1||count>5||count<5&&!quickSetupSlots(topic).length) throw Error('Choose a compatible question mix.');
+ return newQuickSeed()+'-'+(topic?topic.toUpperCase():'ALL')+'-C'+count;
+}
+function configuredWritten(seed,slot,index) {
+ const q=slot<5?tvm(seed,slot):slot<10?bond(seed,slot-5):
+  slot===10?ratio(seed,statements(seed+':statements')):slot===11?fcf(seed,statements(seed+':statements')):
+  slot===12?wacc(seed):project(seed,slot===13?'IRR':'NPV');
+ q.id='q'+(index+1);q.index=index;
+ return asSetupQuestion(normalize(q));
+}
+function makeConfiguredQuickExam(seed,topic,count,overrides={},only=null) {
+ const slots=quickSetupSlots(topic);
+ if (count<5&&!slots.length) throw Error('That module has only conceptual questions.');
+ const r=rng(seed+':configured-v1'),questions=[],used=[];
+ for(let i=0;i<count;i++){
+  const pool=BANK.filter(b=>(!topic||b.topic===topic)&&!used.includes(b.id));
+  const selected=pick(r,pool);
+  const q=mc(seed+':configured:mc:'+i,selected.topic,i,used);q.index=i;
+  questions.push(asSetupQuestion(q));used.push(q.bankId);
+ }
+ const order=shuffle(r,[...slots]);
+ for(let i=count;i<5;i++){
+  const slot=order[(i-count)%order.length];
+  const variant=overrides[i]?':replace:'+overrides[i]:'';
+  questions.push(configuredWritten(seed+':configured:setup:'+i+variant,slot,i));
+ }
+ for(const [key,variation] of Object.entries(overrides)){
+  const i=Number(key);
+  if(Number.isInteger(i)&&i>=0&&i<count){
+   const q=mc(seed+':configured:mc:replace:'+i+':'+variation,questions[i].topic,i,questions.filter((_,j)=>j!==i).map(x=>x.bankId));q.index=i;
+   questions[i]=asSetupQuestion(q);
+  }
+ }
+ const indices=only?[...new Set(only)].filter(i=>Number.isInteger(i)&&i>=0&&i<5):[0,1,2,3,4];
+ if(!indices.length)throw Error('This Quick Study link contains no valid questions.');
+ return {schema:1,course:COURSE.id,version:COURSE.version,seed,overrides,only:only?indices:null,kind:'quick',
+  questions:indices.map(i=>questions[i]),title:only?'Focused Quick Study':'Quick Study'};
+}
+
 export function makeQuickExam(seed,overrides={},only=null){
  seed=String(seed).trim().toUpperCase();
+ const configured=seed.match(/^QS5-[A-Z0-9]{4}-[A-Z0-9]{4}-(ALL|M(?:[1-9]|1[0-4]))-C([1-5])$/);
+ if(configured)return makeConfiguredQuickExam(seed,configured[1]==='ALL'?'':configured[1].toLowerCase(),Number(configured[2]),overrides,only);
  if(!/^QS5?-[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(seed))throw Error('Quick Study codes look like QS5-AB12-CD34.');
  const short=seed.startsWith('QS5-'),full=makeExam(seed,overrides),r=rng(`${seed}:quick-selection-${short?'v2':'v1'}`);
  const conceptual=short?integer(r,1,3):7;
