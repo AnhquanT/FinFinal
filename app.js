@@ -195,7 +195,7 @@ function switchStudyProfile(value) {
  restoreLearnProgress();
  $('#modal').close();
  renderTermsReview();
- $('[data-action=study-profiles]')?.focus({preventScroll:true});
+ (termsTab === 'cards' ? $('.term-flashcard') ?? $('[data-action=study-profiles]') : $('[data-action=study-profiles]'))?.focus({preventScroll:true});
 }
 
 function resetTermDeck() {
@@ -635,7 +635,7 @@ document.addEventListener('click',async e=>{const b=e.target.closest('[data-acti
   if (!LEARN_TABS.includes(b.dataset.tab)) break;
   termsTab=b.dataset.tab;
   renderTermsReview();
-  $('[data-action=terms-tab][aria-pressed=true]')?.focus({preventScroll:true});
+  (termsTab === 'cards' ? $('.term-flashcard') ?? $('[data-action=terms-tab][aria-pressed=true]') : $('[data-action=terms-tab][aria-pressed=true]'))?.focus({preventScroll:true});
   break;
  }
  case'term-flip':case'term-next':case'term-previous':case'term-shuffle':redrawTermCard(a);break;
