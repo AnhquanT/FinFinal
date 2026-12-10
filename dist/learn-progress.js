@@ -95,3 +95,66 @@ export function revealMatchHint(round) {
  const otherSide = selected.side === 'term' ? 'clue' : 'term';
  return {...round,selected,hint:{side:otherSide,id:selected.id},wrong:null,feedback:'hint'};
 }
+
+export const COMPLETION_MODES = ['study','cards','match'];
+
+// Keep cumulative completions and the current pass separate. A completed pass
+// stays closed until explicitly restarted, preventing repeat counts on reload.
+export function restoreModuleRuns(record, groups) {
+ const runs = Object.fromEntries(COMPLETION_MODES.map(mode=>[mode,{}]));
+ for (const mode of COMPLETION_MODES) {
+  for (const [topic,ids] of groups) {
+   const prior = record?.[mode]?.[topic];
+   if (!prior || typeof prior !== 'object') continue;
+   const count = Number.isSafeInteger(prior.count) && prior.count >= 0 ? prior.count : 0;
+   const seen = [...new Set(Array.isArray(prior.seen) ? prior.seen.filter(id=>ids.includes(id)) : [])];
+   // A full saved pass is counted only when the last new card is recorded.
+   runs[mode][topic] = {count,seen};
+  }
+ }
+ return runs;
+}
+
+export function recordModuleTerm(runs, mode, term, groups) {
+ if (!COMPLETION_MODES.includes(mode) || !term) return false;
+ const ids = groups.get(term.topic);
+ if (!ids?.includes(term.id)) return false;
+ const run = runs[mode][term.topic] ??= {count:0,seen:[]};
+ if (run.seen.includes(term.id)) return false;
+ run.seen.push(term.id);
+ if (run.seen.length === ids.length) {
+  run.count++;
+  return true;
+ }
+ return false;
+}
+
+export function restartModulePasses(runs, mode, deck, groups) {
+ if (!COMPLETION_MODES.includes(mode)) return;
+ const deckIds = new Set(deck.map(term=>term.id));
+ for (const [topic,ids] of groups) {
+  // A search subset must not reset a whole module's pass.
+  if (ids.length && ids.every(id=>deckIds.has(id))) {
+   const run = runs[mode][topic] ??= {count:0,seen:[]};
+   run.seen = [];
+  }
+ }
+}
+
+export function modulePassCount(runs, mode, topic) {
+ return COMPLETION_MODES.includes(mode)
+  ? runs[mode]?.[topic]?.count ?? 0
+  : COMPLETION_MODES.reduce((sum,m)=>sum+(runs[m]?.[topic]?.count ?? 0),0);
+}
+
+export function numberedMatchPick(round, key) {
+ if (!round || !/^[1-4]$/.test(key)) return null;
+ const side = round.selected?.side === 'term' ? 'clue' : 'term';
+ const id = (side === 'term' ? round.terms : round.clues)[Number(key)-1];
+ return id && validMatchPick({side,id},round) ? {side,id} : null;
+}
+
+export function clearMatchPick(round) {
+ if (!round?.selected) return round;
+ return {...round,selected:null,hint:null,wrong:null,feedback:''};
+}
