@@ -442,8 +442,10 @@ function showStudyProfiles() {
 }
 function routeAfterProfileChange(previous){
  closeCheat(false);$('#modal').close();
- const url=new URL(location.href);url.search='';url.hash=previous==='terms'?'learn':previous==='practice'||previous==='exam'||previous==='report'?'practice':'';
- history.replaceState({},'',url);shared=null;
+ const url=new URL(location.href),keepShared=previous==='practice'&&Boolean(shared);
+ if(!keepShared){url.search='';shared=null;}
+ url.hash=previous==='terms'?'learn':previous==='practice'||previous==='exam'||previous==='report'?'practice':'';
+ history.replaceState({},'',url);
  if(previous==='terms'){restoreLearnProgress();renderTermsReview();}
  else if(url.hash==='#practice'||url.hash==='practice')renderPractice();
  else renderHome();
