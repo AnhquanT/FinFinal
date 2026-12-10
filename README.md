@@ -2,7 +2,7 @@
 
 Live app: https://anhquant.github.io/FinFinal/ . Source lives on `main`; GitHub Pages publishes `gh-pages` from `/(root)`. The website stays available when the owner's PC is off.
 
-V2 adds Quick Study: 10 random questions (7 conceptual and 3 written), hints/checks, detailed reports, and exact-set retries. Codes use `QS-AB12-CD34`, with a separate `m=quick` URL recipe. Short-set reports identify their limited topic coverage. V1 full-exam recipes and browser-local progress remain compatible.
+V2 adds Quick Study: 5 random questions (1–3 conceptual and the rest written setups), hints/checks, detailed reports, and exact-set retries. New codes use `QS5-AB12-CD34`; previous QS- codes keep their original ten-question sets, with a separate `m=quick` URL recipe. Short-set reports identify their limited topic coverage. V1 full-exam recipes and browser-local progress remain compatible.
 
 Phone layouts use tap-sized controls, consistent icon boxes, safe-area spacing, local table scrolling, and a floating hint/check bar. `prism.js` and `liquid.css` supply an SVG prism lens with displacement, chromatic rims, desktop pointer movement, and staggered entrances. Reduced-motion settings disable animation. Dark mode uses neutral charcoal. Question text and controls remain undistorted.
 
@@ -33,6 +33,8 @@ Preserve the V1 generators for old share links if introducing a V2 bank. Full sn
 
 ## Validation
 
-`npm test` builds the portable HTML and runs 28 checks: 500 full exams, 200 Quick Study sets, answer keys, balanced statements, equivalent expressions, sign conventions, blank handling, safe parsing, NPV/IRR semantics, replay, replacements, backups, and UI state flows. SHA-256 fixtures protect V1 full-exam compatibility. UI integration tests use a small DOM harness and are supplemented by live responsive browser checks.
+`npm test` builds the portable HTML and runs 34 checks: 500 full exams, 200 legacy Quick Study sets, 200 five-question sets, and 200 full setup-only finals, answer keys, balanced statements, equivalent expressions, sign conventions, blank handling, safe parsing, NPV/IRR semantics, replay, replacements, backups, and UI state flows. SHA-256 fixtures protect V1 full-exam compatibility. UI integration tests use a small DOM harness and are supplemented by live responsive browser checks.
 
 V2 is the second user-facing version. Internal fixes during preparation are part of its validation, not separate releases.
+
+V2 control fixes add explicit flag/confidence states, optional confidence deselection, a working navigator disclosure, Home above the left navigator, and Finish & review in the floating dock. All current questions are conceptual or setup-only; unevaluated arithmetic is accepted. The periodic-rate MC item now presents expressions. Existing saved questions are adapted to the same setup-only instructions on load.

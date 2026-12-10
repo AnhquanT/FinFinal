@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node build-portable.mjs && node --test qa/engine.test.mjs qa/ui.test.mjs",
+    "test": "node build-portable.mjs && node --test qa/engine.test.mjs qa/setup.test.mjs qa/ui.test.mjs",
     "start": "node dev-server.mjs"
   }
 }
