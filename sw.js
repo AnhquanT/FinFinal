@@ -1,4 +1,4 @@
-const CACHE='exam-studio-finance-v1-20261210';const FILES=['./','./index.html','./styles.css','./app.js','./bank.js','./engine.js','./finance.js','./cheat.js','./icon.svg','./manifest.webmanifest'];
+const CACHE='exam-studio-finance-v2-20261210';const FILES=['./','./index.html','./styles.css?v=2','./liquid.css?v=2','./app.js?v=2','./prism.js?v=2','./bank.js','./engine.js','./finance.js?v=2','./cheat.js','./icon.svg','./manifest.webmanifest'];
 self.addEventListener('install',e=>e.waitUntil(caches.open(CACHE).then(c=>c.addAll(FILES)).then(()=>self.skipWaiting())));
 self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k.startsWith('exam-studio-finance-')&&k!==CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim())));
 self.addEventListener('fetch',e=>{if(e.request.method!=='GET'||new URL(e.request.url).origin!==self.location.origin)return;e.respondWith(fetch(e.request).then(r=>{if(r.ok){const copy=r.clone();caches.open(CACHE).then(c=>c.put(e.request,copy));}return r;}).catch(()=>caches.match(e.request).then(r=>r||(e.request.mode==='navigate'?caches.match('./index.html'):Response.error()))));});
