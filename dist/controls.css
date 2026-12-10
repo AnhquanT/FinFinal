@@ -183,3 +183,43 @@
  }
  .setup-clear{justify-self:start;min-height:44px;padding-inline:4px}
 }
+
+@layer controls {
+ .study-preference{
+  display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;align-items:center;
+  padding:12px 14px;border:1px solid var(--border);border-radius:12px;margin:14px 0;
+  background:var(--blue-pale)
+ }
+ .study-preference p{margin-top:3px}
+ .study-switch{gap:8px;min-height:44px;min-width:82px}
+ .study-switch-track{
+  display:inline-flex;align-items:center;flex:none;width:32px;height:18px;
+  padding:2px;border:1px solid var(--muted);border-radius:20px;background:var(--card);
+ }
+ .study-switch-track::before{content:'';width:12px;height:12px;flex:none;border-radius:50%;background:var(--muted)}
+ .study-switch[aria-checked=true]{background:var(--primary);border-color:var(--primary);color:var(--primary-text)}
+ .study-switch[aria-checked=true] .study-switch-track{justify-content:flex-end;border-color:var(--primary-text)}
+ .study-switch[aria-checked=true] .study-switch-track::before{background:var(--accent)}
+ .guided-question{display:grid;gap:16px}
+ .guided-example,.guided-step{
+  min-width:0;border:1px solid var(--border);border-radius:12px;padding:14px 16px;
+ }
+ .guided-example{background:var(--blue-pale)}
+ .guided-example summary{cursor:pointer;font-weight:650}
+ .guided-example-body{margin-top:12px}
+ .guided-example-body strong{display:block;margin-bottom:3px}
+ .guided-step h2,.guided-feedback-heading{font-size:1.1rem;margin:0 0 10px}
+ .guided-facts{padding-left:21px;margin:0}
+ .guided-facts li+li{margin-top:7px}
+ .guided-prompt{white-space:pre-line}
+ .guided-inputs>.guided-prompt{margin-bottom:14px}
+ .guided-step>.statement-details{margin:12px 0 0}
+ :root[data-study-layout=bottom-up] .landing-reveal.will-reveal{opacity:1;transform:none;transition:none}
+ :root[data-study-layout=bottom-up] .hero-prism,
+ :root[data-study-layout=bottom-up] .hero-prism *{animation:none;transition:none}
+ :root[data-study-layout=bottom-up] .prism-lens{transform:rotate(-7deg)}
+ @media(max-width:420px){
+  .study-preference{padding:10px 11px;gap:9px}
+  .guided-example,.guided-step{padding:11px}
+ }
+}

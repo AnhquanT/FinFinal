@@ -1,7 +1,7 @@
 import fs from'node:fs';import path from'node:path';import{fileURLToPath}from'node:url';
 const root=path.dirname(fileURLToPath(import.meta.url));
 const read=f=>fs.readFileSync(path.join(root,'dist',f),'utf8');
-const code=['bank.js','engine.js','setup.js','finance.js','cheat.js','prism.js','terms.js','question-coaching.js','setup-choices.js','app.js'].map(f=>read(f).replace(/^import .*?;\s*$/gm,'').replace(/\bexport (?=(?:const|function|class)\b)/g,'')).join('\n');
+const code=['bank.js','engine.js','setup.js','finance.js','cheat.js','prism.js','terms.js','question-coaching.js','setup-choices.js','bottom-up.js','app.js'].map(f=>read(f).replace(/^import .*?;\s*$/gm,'').replace(/\bexport (?=(?:const|function|class)\b)/g,'')).join('\n');
 fs.mkdirSync(path.join(root,'qa'),{recursive:true});
 fs.writeFileSync(path.join(root,'qa','combined.js'),code);
 const icon='data:image/svg+xml,'+encodeURIComponent(read('icon.svg'));
