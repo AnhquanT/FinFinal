@@ -372,3 +372,40 @@
   .match-tag{font-size:.7rem}
  }
 }
+
+@layer controls{
+ /* The prompt is frozen beneath the top bar; its own scrolling only
+    activates for unusually long questions or short viewports. */
+ .question-card .setup-notice{
+  display:flex;align-items:center;gap:6px;margin:0 0 10px;padding:3px 0;
+  border:0;border-radius:0;background:transparent;font-size:.8125rem;line-height:1.4;
+ }
+ .question-card .setup-notice .icon{flex:0 0 14px;width:14px;height:14px;margin:0}
+ .question-card .question-freeze{
+  position:sticky;top:calc(var(--topbar-height) + 8px);z-index:6;
+  margin:0 0 16px;padding:11px 13px;min-width:0;border:1px solid var(--border);
+  border-radius:12px;background:var(--card);box-shadow:0 5px 13px color-mix(in srgb,var(--bg) 65%,transparent);
+ }
+ .question-prompt-scroll{
+  min-width:0;max-height:max(76px,min(40dvh,calc(100dvh - var(--topbar-height) - var(--dock-clearance) - 145px)));
+  overflow-y:auto;scrollbar-width:thin;overflow-wrap:anywhere;
+ }
+ .question-prompt-scroll .question-stem{margin:0;font-size:1rem;line-height:1.6}
+ .question-card>.guided-example{margin-bottom:12px}
+ .guided-freeze-heading{font-size:.95rem;line-height:1.3;margin:0 0 7px}
+ .question-freeze .guided-facts li+li{margin-top:4px}
+ .guided-freeze-task{margin-top:9px;padding-top:8px;border-top:1px solid var(--border)}
+ html:has(.question-freeze){
+  scroll-padding-top:calc(var(--topbar-height) + var(--question-freeze-height,100px) + 20px);
+  scroll-padding-bottom:var(--dock-clearance);
+ }
+ @media(max-width:720px){
+  .question-card .setup-notice{font-size:.75rem;line-height:1.35;margin-bottom:8px}
+  .question-card .question-freeze{top:calc(var(--topbar-height) + 5px);padding:8px 10px;border-radius:10px;margin-bottom:12px}
+  .question-prompt-scroll{max-height:max(76px,min(34dvh,calc(100dvh - var(--topbar-height) - var(--dock-clearance) - 125px)))}
+  .question-prompt-scroll .question-stem,.question-freeze .guided-prompt,.question-freeze .guided-facts{font-size:.9375rem;line-height:1.5}
+ }
+ @media(max-height:420px){
+  .question-prompt-scroll{max-height:max(60px,min(28dvh,calc(100dvh - var(--topbar-height) - var(--dock-clearance) - 95px)))}
+ }
+}
