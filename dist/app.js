@@ -539,11 +539,40 @@ function financialStatements(question) {
   statementHTML(question.data) + '</div></details>';
 }
 
+function freezeQuestion(content) {
+ return '<section class="question-freeze" aria-label="Pinned question"><div class="question-prompt-scroll" tabindex="0">' +
+  content + '</div></section>';
+}
+
+function setupNotice(q) {
+ const text = q.type === 'mcq' ? 'Choose the concept or correct setup.' :
+  q.type === 'table' ? 'Enter known inputs; leave only the target blank. Keep arithmetic unevaluated.' :
+  q.type === 'project' ? 'Set up the timeline and Excel formula; leave arithmetic unevaluated.' :
+  'Enter each input or expression; leave arithmetic unevaluated.';
+ return '<p class="setup-notice">' + icon('check') + '<span><strong>' +
+  (q.type === 'mcq' ? 'No calculations.' : 'Setup only.') + '</strong> ' + E(text) + '</span></p>';
+}
+
+let questionFreezeObserver;
+function syncFrozenQuestion() {
+ questionFreezeObserver?.disconnect();
+ const freeze = $('.question-freeze');
+ if (!freeze?.getBoundingClientRect || !document.documentElement.style) return;
+ const measure = () => document.documentElement.style.setProperty('--question-freeze-height',
+  Math.ceil(freeze.getBoundingClientRect().height) + 'px');
+ measure();
+ if (typeof ResizeObserver !== 'undefined') {
+  questionFreezeObserver = new ResizeObserver(measure);
+  questionFreezeObserver.observe(freeze);
+ }
+}
+
 function questionBody(q, entry, grade, guided) {
- const stem = studyStem(q);
+ // Setup instructions are already shown in the compact notice above the prompt.
+ const stem = studyStem(q).split(/\n\s*\nSetup only\b/i)[0].trim();
  const answer = q.type === 'mcq' ? mcqOptions(q, entry) : inputs(q, entry, grade);
  const statements = financialStatements(q);
- if (!guided) return '<p class="question-stem">' + E(stem) + '</p>' + statements + answer;
+ if (!guided) return freezeQuestion('<p class="question-stem">' + E(stem) + '</p>') + statements + answer;
  const {facts, task, statement} = guidedPrompt(q, stem);
  const example = studyExample(q);
  const hasDetails = facts.length > 0 || Boolean(statements);
@@ -551,14 +580,17 @@ function questionBody(q, entry, grade, guided) {
  const detailText = facts.length > 1
   ? '<ul class="guided-facts">' + facts.map(fact => '<li>' + E(fact) + '</li>').join('') + '</ul>'
   : facts.length ? '<p class="guided-prompt">' + E(facts[0]) + '</p>' : '';
- return '<div class="guided-question">' +
-  (example ? '<details class="guided-example"><summary>See a small worked example</summary>' +
-   '<div class="guided-example-body"><p><strong>Example</strong> ' + E(example[0]) +
-   '</p><p><strong>What to notice</strong> ' + E(example[1]) + '</p></div></details>' : '') +
-  '<section class="guided-step" aria-labelledby="guided-details"><h2 id="guided-details">1. ' + firstHeading + '</h2>' +
-  detailText + (hasDetails ? statements : '<p class="guided-prompt">' + E(task) + '</p>') + '</section>' +
-  '<section class="guided-step guided-inputs" aria-labelledby="guided-try"><h2 id="guided-try">2. Try it</h2>' +
-  (hasDetails ? '<p class="guided-prompt">' + E(task) + '</p>' : '') + answer + '</section></div>';
+ const exampleMarkup = example ? '<details class="guided-example"><summary>See a small worked example</summary>' +
+  '<div class="guided-example-body"><p><strong>Example</strong> ' + E(example[0]) +
+  '</p><p><strong>What to notice</strong> ' + E(example[1]) + '</p></div></details>' : '';
+ const prompt = '<h2 class="guided-freeze-heading">1. ' + firstHeading + '</h2>' + detailText +
+  '<p class="guided-prompt' + (hasDetails && detailText ? ' guided-freeze-task' : '') + '">' +
+  (hasDetails && detailText ? '<strong>Task: </strong>' : '') + E(task) + '</p>';
+ // The pinned prompt is a direct child of the question card, so it stays
+ // visible during answer entry, hints, explanations and worked solutions.
+ return exampleMarkup + freezeQuestion(prompt) + '<div class="guided-question">' +
+  statements + '<section class="guided-step guided-inputs" aria-labelledby="guided-try"><h2 id="guided-try">2. Try it</h2>' +
+  answer + '</section></div>';
 }
 
 function solution(q){
@@ -566,7 +598,7 @@ function solution(q){
  return setupBreakdown(q) + setupSummary(q);
 }
 function feedback(q,a,g,guided=false){const cls=g.correct?'good':g.score>0?'partial':'bad';return`<section class="feedback ${cls}" aria-label="Answer feedback">${guided?'<h2 class="guided-feedback-heading">3. Connect it to the rule</h2>':''}<div class="feedback-title"><strong>${g.correct?'✓ Correct. Nice work.':g.score>0?'Partly correct. Check the highlighted inputs.':'Let’s look at the reasoning.'}</strong><span class="chip">${fmt(g.score,2)} / ${q.points}</span></div><p>${E(q.type==='mcq'?g.explanation:'The setup and reason for each entry are shown under the inputs.')}</p>${q.type==='mcq'?'':setupSummary(q)}<p id="edited-feedback" class="smalltext" hidden>Answer edited since this check. Check again to update the feedback.</p><details class="solution" ${a.revealed?'open':''}><summary>${q.type==='mcq'?'See the correct answer and worked explanation':'See the full worked setup'}</summary><div class="solution-content">${solution(q)}</div></details></section>`;}
-function renderExam(){screen='exam';if(!active)return renderHome();const q=current(),a=response(q);const guided=bottomUp&&active.mode==='practice';if(!hasAnswer(q,a))a.confidence='';const g=a.shown&&!a.dirty?gradeQuestion(q,a.answers):null;$('#app').innerHTML=header(true)+`<main id="main" class="wrap exam-layout ${isNavOpen()?'nav-is-open':'nav-is-closed'}"><aside class="left-rail"><button class="nav-home wide" data-action="home">${icon('home')}Home</button><nav id="question-navigator" class="exam-nav ${isNavOpen()?'open':''}" aria-label="Exam questions" ${isNavOpen()?'':'hidden'}>${nav()}</nav></aside><section class="exam-main"><div class="exam-overline"><button class="small mobile-nav-toggle" data-action="nav-toggle" aria-controls="question-navigator" aria-expanded="${isNavOpen()}">${icon('grid')}Questions</button><span>Question ${active.position+1} of ${active.exam.questions.length}</span><span id="timer-mobile" class="timer mobile-timer"></span><span>${active.exam.kind==='quick'?'Quick Study':active.mode==='exam'?'Exam mode':'Practice mode'} · <strong>${q.points} points</strong></span></div><article class="card question-card" aria-labelledby="question-title"><div class="question-heading"><div><span class="eyebrow">Module ${TOPICS[q.topic].module} · ${E(TOPICS[q.topic].title)}</span><h1 id="question-title">${questionNo(q)}. ${E(q.title)}</h1></div><button class="iconbtn ${a.flag?'active':''}" data-action="flag" aria-pressed="${!!a.flag}" aria-label="${a.flag?'Unflag':'Flag'} this question" title="Flag for review">${icon('flag')}</button></div><div class="setup-notice">${icon('check')}<span><strong>No calculations required.</strong> ${q.type==='mcq'?'Choose the concept or correct setup.':setupFormat==='choices'?'Choose a value or unevaluated expression for each input.':'Write inputs and expressions; leave arithmetic unevaluated.'}</span></div>${questionBody(q,a,g,guided)}<div class="confidence" role="group" aria-label="Confidence in this answer"><span>How sure are you? <span class="smalltext">Optional</span></span>${['Confident','Unsure','Guessing'].map(c=>`<button data-action="confidence" data-value="${c}" aria-pressed="${a.confidence===c}" class="${a.confidence===c?'active':''}" ${hasAnswer(q,a)?'':'disabled title="Enter an answer first"'}>${c}</button>`).join('')}</div>${a.hints?`<section class="hint-box" aria-label="Question hints"><h3>Hint${a.hints>1?'s':''} for this question</h3>${questionHints(q).slice(0,a.hints).map((h,i)=>`<p><strong>${i+1}.</strong> ${E(h)}</p>`).join('')}${operationHints(q)}${a.hints<questionHints(q).length?'<button class="small" data-action="hint" style="margin-top:14px">Another hint</button>':'<button class="small" data-action="reveal" style="margin-top:14px">Show worked solution</button>'}</section>`:''}${g?feedback(q,a,g,guided):a.revealed?`<section class="feedback partial">${guided?'<h2 class="guided-feedback-heading">3. Connect it to the rule</h2>':'<h3>Worked solution</h3>'}<div class="solution-content" style="margin-top:15px">${solution(q)}</div></section>`:''}<div class="question-meta"><span>Review PDF · pp. ${E(q.source.pages)}</span><button class="linkbtn question-source" data-action="source">What to review</button>${active.mode==='practice'?'<button class="linkbtn" data-action="replace">Fresh variation of this question</button>':''}</div></article><div class="question-foot"><button data-action="previous" ${active.position===0?'disabled':''}>Previous</button><span class="smalltext muted">Saved on this device</span>${active.position===active.exam.questions.length-1?'<button class="primary" data-action="finish">Finish & review</button>':'<button class="primary" data-action="next">Next question</button>'}</div></section></main>`;$('#floating').innerHTML=`<div class="floating-dock" role="group" aria-label="Current question tools"><button data-action="hint" ${active.mode==='exam'?'disabled title="Hints are available in practice mode"':''}>${icon('hint')}Hint${a.hints?' ('+a.hints+')':''}</button><button class="primary" data-action="check" ${active.mode==='exam'?'disabled title="Submit the exam to see answers and explanations"':''}>${icon('check')}Check answer</button><button class="dock-finish" data-action="finish">${icon('flag')}Finish & review</button></div>`;linkCourseTerms($('#app'));updateTimer();}
+function renderExam(){screen='exam';if(!active)return renderHome();const q=current(),a=response(q);const guided=bottomUp&&active.mode==='practice';if(!hasAnswer(q,a))a.confidence='';const g=a.shown&&!a.dirty?gradeQuestion(q,a.answers):null;$('#app').innerHTML=header(true)+`<main id="main" class="wrap exam-layout ${isNavOpen()?'nav-is-open':'nav-is-closed'}"><aside class="left-rail"><button class="nav-home wide" data-action="home">${icon('home')}Home</button><nav id="question-navigator" class="exam-nav ${isNavOpen()?'open':''}" aria-label="Exam questions" ${isNavOpen()?'':'hidden'}>${nav()}</nav></aside><section class="exam-main"><div class="exam-overline"><button class="small mobile-nav-toggle" data-action="nav-toggle" aria-controls="question-navigator" aria-expanded="${isNavOpen()}">${icon('grid')}Questions</button><span>Question ${active.position+1} of ${active.exam.questions.length}</span><span id="timer-mobile" class="timer mobile-timer"></span><span>${active.exam.kind==='quick'?'Quick Study':active.mode==='exam'?'Exam mode':'Practice mode'} · <strong>${q.points} points</strong></span></div><article class="card question-card" aria-labelledby="question-title"><div class="question-heading"><div><span class="eyebrow">Module ${TOPICS[q.topic].module} · ${E(TOPICS[q.topic].title)}</span><h1 id="question-title">${questionNo(q)}. ${E(q.title)}</h1></div><button class="iconbtn ${a.flag?'active':''}" data-action="flag" aria-pressed="${!!a.flag}" aria-label="${a.flag?'Unflag':'Flag'} this question" title="Flag for review">${icon('flag')}</button></div>${setupNotice(q)}${questionBody(q,a,g,guided)}<div class="confidence" role="group" aria-label="Confidence in this answer"><span>How sure are you? <span class="smalltext">Optional</span></span>${['Confident','Unsure','Guessing'].map(c=>`<button data-action="confidence" data-value="${c}" aria-pressed="${a.confidence===c}" class="${a.confidence===c?'active':''}" ${hasAnswer(q,a)?'':'disabled title="Enter an answer first"'}>${c}</button>`).join('')}</div>${a.hints?`<section class="hint-box" aria-label="Question hints"><h3>Hint${a.hints>1?'s':''} for this question</h3>${questionHints(q).slice(0,a.hints).map((h,i)=>`<p><strong>${i+1}.</strong> ${E(h)}</p>`).join('')}${operationHints(q)}${a.hints<questionHints(q).length?'<button class="small" data-action="hint" style="margin-top:14px">Another hint</button>':'<button class="small" data-action="reveal" style="margin-top:14px">Show worked solution</button>'}</section>`:''}${g?feedback(q,a,g,guided):a.revealed?`<section class="feedback partial">${guided?'<h2 class="guided-feedback-heading">3. Connect it to the rule</h2>':'<h3>Worked solution</h3>'}<div class="solution-content" style="margin-top:15px">${solution(q)}</div></section>`:''}<div class="question-meta"><span>Review PDF · pp. ${E(q.source.pages)}</span><button class="linkbtn question-source" data-action="source">What to review</button>${active.mode==='practice'?'<button class="linkbtn" data-action="replace">Fresh variation of this question</button>':''}</div></article><div class="question-foot"><button data-action="previous" ${active.position===0?'disabled':''}>Previous</button><span class="smalltext muted">Saved on this device</span>${active.position===active.exam.questions.length-1?'<button class="primary" data-action="finish">Finish & review</button>':'<button class="primary" data-action="next">Next question</button>'}</div></section></main>`;$('#floating').innerHTML=`<div class="floating-dock" role="group" aria-label="Current question tools"><button data-action="hint" ${active.mode==='exam'?'disabled title="Hints are available in practice mode"':''}>${icon('hint')}Hint${a.hints?' ('+a.hints+')':''}</button><button class="primary" data-action="check" ${active.mode==='exam'?'disabled title="Submit the exam to see answers and explanations"':''}>${icon('check')}Check answer</button><button class="dock-finish" data-action="finish">${icon('flag')}Finish & review</button></div>`;linkCourseTerms($('#app'));syncFrozenQuestion();updateTimer();}
 function showModal(title,body,actions=''){const d=$('#modal');modalConfirm=null;d.innerHTML=`<div class="modal-head"><h2 id="modal-title">${E(title)}</h2><button class="iconbtn ghost" data-action="close-modal" aria-label="Close dialog">${icon('close')}</button></div>${body}${actions?`<div class="modal-actions">${actions}</div>`:''}`;linkCourseTerms(d);if(!d.open)d.showModal();}
 function confirmAction(title,body,label,fn){showModal(title,`<p>${body}</p>`,`<button data-action="close-modal">Cancel</button><button class="primary" data-action="confirm">${E(label)}</button>`);modalConfirm=fn;}
 function check(){
