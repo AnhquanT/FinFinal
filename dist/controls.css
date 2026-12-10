@@ -546,3 +546,43 @@
 @media(max-width:550px){.profile-picker-dialog{padding:22px 14px}.animal-profile-grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}.animal-picker-grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:5px}.animal-profile-grid .profile-avatar.animal-avatar,.animal-profile-grid .profile-avatar.add-animal{width:60px;height:60px}.profile-picker-dialog .modal-head>button{right:7px;top:7px}.profile-picker-dialog .modal-head h2{padding-inline:25px}}
 
 .profile-sync-foot{text-align:center;margin-top:18px}
+
+/* Official final and expression-building tools. Source colors stay consistent
+   in the prompt, table, palette, constructed expression and inline answer. */
+.official-final-card{display:flex;align-items:center;justify-content:space-between;gap:24px;margin:0 0 18px;padding:24px}
+.official-final-card h2{margin:7px 0 6px}
+.official-final-card p{max-width:65ch;margin:0}
+.official-final-actions{display:flex;align-items:stretch;gap:9px;flex:none;flex-direction:column}
+.official-tables{display:grid;gap:12px;margin:14px 0 20px}
+.official-tables table{font-variant-numeric:tabular-nums;font-size:.86rem}
+.formula-prompt{white-space:pre-line}
+.fact-0{--fact-color:#58a9e4}.fact-1{--fact-color:#d2a34b}.fact-2{--fact-color:#9d85df}.fact-3{--fact-color:#51b8a0}.fact-4{--fact-color:#dc88a7}.fact-5{--fact-color:#82ad65}.fact-6{--fact-color:#e39761}.fact-7{--fact-color:#7f98d5}.fact-8{--fact-color:#c6a86d}.fact-9{--fact-color:#c887c8}.fact-10{--fact-color:#62b5c6}.fact-11{--fact-color:#9dbd62}.fact-12{--fact-color:#d6a0a4}.fact-13{--fact-color:#aab0d7}.fact-14{--fact-color:#91b8a7}.fact-15{--fact-color:#b8a3e9}
+.formula-value{border-radius:4px;border-bottom:2px solid var(--fact-color);background:color-mix(in srgb,var(--fact-color) 14%,transparent);padding:0 .13em;box-decoration-break:clone;-webkit-box-decoration-break:clone;font-weight:600}
+.formula-palette-token,.formula-token{border:1px solid var(--fact-color,var(--border,#8884));background:color-mix(in srgb,var(--fact-color,transparent) 13%,transparent);border-radius:8px;color:inherit}
+.formula-token{display:inline-flex;align-items:center;gap:5px;padding:3px 7px;min-width:18px;justify-content:center;font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:.9em;line-height:1.5;vertical-align:middle;white-space:nowrap;margin:2px 0}
+.formula-guide-button{display:inline-flex;align-items:center;gap:4px;border:0;background:none;padding:4px 6px;opacity:.75;font-size:11px;font-weight:600;min-height:29px;margin-left:4px;cursor:pointer}
+.formula-guide-button .icon{width:16px;height:16px}
+.formula-guide-button[aria-expanded=true]{opacity:1;background:color-mix(in srgb,#d2a34b 20%,transparent);border-radius:6px}
+.formula-coach{grid-column:1/-1;display:grid;gap:7px;padding:17px;border:1px solid color-mix(in srgb,#d2a34b 45%,transparent);background:color-mix(in srgb,#d2a34b 6%,transparent);border-radius:12px}
+.formula-coach p{margin:0;font-size:.92rem;line-height:1.5}
+.formula-coach .eyebrow:not(:first-child){margin-top:7px}
+.formula-rule{font-weight:650;overflow-wrap:anywhere}
+.formula-expression{display:flex;flex-wrap:wrap;gap:4px;align-items:center;padding:8px 0}
+.formula-builder{min-width:0;display:grid;gap:8px}
+.formula-drop{display:flex;align-items:center;flex-wrap:wrap;justify-content:flex-start;gap:4px;width:100%;min-height:46px;text-align:left;line-height:1.5;white-space:normal}
+.formula-build-label{margin-left:auto;font-size:11px;opacity:.7}
+.input-row:has(.formula-palette){grid-template-columns:1fr}
+.input-row:has(.formula-palette) .setup-field-label{justify-self:start}
+.formula-palette{display:grid;gap:10px;padding:14px;border:1px solid var(--border,#8884);border-radius:13px;min-width:0}
+.formula-drop-zone{display:flex;align-items:center;gap:5px;flex-wrap:wrap;min-height:58px;padding:10px;border:1px dashed var(--border,#8888);border-radius:9px;overflow-wrap:anywhere;position:sticky;top:calc(var(--question-freeze-height,90px) + 65px);z-index:2;background:var(--card,Canvas)}
+.formula-palette-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(95px,1fr));gap:6px;align-items:stretch}
+.formula-palette-token{display:flex;flex-direction:column;align-items:flex-start;gap:3px;text-align:left;padding:9px 10px;min-height:53px;white-space:normal;line-height:1.2;cursor:grab;min-width:0}
+.formula-palette-token b{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:.94rem}
+.formula-palette-token small{font-size:10px;line-height:1.2;opacity:.8;word-break:normal;overflow-wrap:anywhere}
+.formula-operators{display:flex;gap:6px;flex-wrap:wrap}
+.formula-operators .formula-palette-token{min-height:36px;min-width:37px;align-items:center;justify-content:center;padding:6px 9px}
+.token-remove{cursor:pointer}
+.formula-edit-tools{flex-wrap:wrap;gap:6px}
+.formula-expression .formula-token,.field-setup-line .formula-token{white-space:nowrap}
+.setup-format{flex-wrap:wrap}
+@media(max-width:720px){.official-final-card{flex-direction:column;align-items:stretch;padding:18px;gap:16px}.official-final-actions{flex-direction:row;flex-wrap:wrap}.official-final-actions button{flex:1 1 140px}.formula-palette{padding:10px}.formula-palette-grid{grid-template-columns:repeat(auto-fill,minmax(82px,1fr))}.formula-drop-zone{top:auto;position:static}.formula-token{padding:2px 5px}.formula-coach{padding:12px}}

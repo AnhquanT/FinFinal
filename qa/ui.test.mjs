@@ -83,3 +83,29 @@ test('existing letter A is Monkey, and deleting a profile requires confirmation'
  assert.equal(Object.keys(h.qa.profiles.profiles).length,0);
  assert.match(h.node('#modal').innerHTML,/Who’s studying/);
 });
+
+test('official final is separate, immutable, and includes all exam source tables',async()=>{
+ const h=harness();await h.click('open-practice');assert.match(h.node('#app').innerHTML,/Official practice final/);
+ await h.click('official-start');assert.equal(h.qa.active.exam.kind,'official');assert.equal(h.qa.active.exam.questions.length,45);
+ assert.equal(h.qa.active.exam.questions.reduce((n,q)=>n+q.points,0),300);
+ assert.doesNotMatch(h.node('#app').innerHTML,/data-action="replace"/);
+ await h.click('jump',{index:'23'});assert.match(h.node('#app').innerHTML,/Project A cash flow/);assert.match(h.node('#app').innerHTML,/3,750/);
+ await h.click('jump',{index:'40'});assert.match(h.node('#app').innerHTML,/Joe’s Pizza/);assert.match(h.node('#app').innerHTML,/22,800/);assert.match(h.node('#app').innerHTML,/17,700/);
+ const original=JSON.stringify(h.qa.active.exam.questions);h.qa.complete();
+ assert.ok(h.qa.validAttempt(h.qa.active));assert.match(h.node('#app').innerHTML,/Official practice final/);
+ await h.click('retry');assert.equal(JSON.stringify(h.qa.active.exam.questions),original);
+});
+test('formula blocks append, undo, clear, grade and explain inline in official practice',async()=>{
+ const h=harness();await h.click('official-start');await h.click('jump',{index:'34'});
+ await h.click('setup-format',{format:'blocks'});assert.match(h.node('#app').innerHTML,/Formula blocks/);
+ await h.click('block-focus',{setupId:'N'});assert.match(h.node('#app').innerHTML,/Tap or drag blocks/);
+ for(const token of ['10','*','2'])await h.click('block-add',{setupId:'N',token});
+ const entry=h.qa.response(h.qa.current());assert.equal(entry.answers.N,'10 * 2');
+ await h.click('block-undo',{setupId:'N'});assert.equal(entry.answers.N,'10 *');
+ await h.click('block-add',{setupId:'N',token:'2'});await h.click('formula-guide',{setupId:'N'});
+ assert.match(h.node('#app').innerHTML,/Correct setup/);assert.match(h.node('#app').innerHTML,/twice per year/);assert.equal(entry.revealed,true);
+ assert.equal(h.qa.gradeQuestion(h.qa.current(),entry.answers).fields.find(f=>f.id==='N').correct,true);
+ await h.click('block-clear',{setupId:'N'});assert.equal(entry.answers.N,'');
+ await h.click('setup-format',{format:'typed'});assert.match(h.node('#app').innerHTML,/data-field="N"/);
+ await h.click('official-timed');await h.click('jump',{index:'34'});assert.doesNotMatch(h.node('#app').innerHTML,/data-action="formula-guide"/);
+});

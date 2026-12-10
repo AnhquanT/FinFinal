@@ -41,6 +41,7 @@ function gradeField(f,raw,flip,q){
  try{
   const {value,calls}=calculate(text,f.context||{},f.kind==='formula');let expected=f.expected;if(f.money)expected*=flip;
   let correct=f.kind==='rate'?[value,value/100].some(v=>close(v,expected,1e-5)):close(value,expected,f.kind==='expression'?1e-4:1e-6);
+  if(f.kind==='expression'&&f.alternatives?.some(v=>close(value,v,1e-4)))correct=true;
   if(f.kind==='formula'){
    const call=calls.find(c=>c.name===f.function);const wanted=f.series||[];
    correct=correct&&!!call&&call.values.length===wanted.length&&call.values.every((v,i)=>close(v,wanted[i]));
