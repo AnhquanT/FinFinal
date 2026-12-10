@@ -148,6 +148,7 @@ const conceptualClues = new Map([
 ]);
 
 export function questionHints(question) {
+ if(question.official)return question.hints||[];
  if (question.type !== 'mcq') return writtenClues(question);
  return conceptualClues.get(question.bankId) ?? question.hints?.slice(0, 1) ?? [];
 }
@@ -172,6 +173,7 @@ export function setupValue(field) {
 }
 
 export function setupReason(question, field) {
+ if(question.official)return field.reason||'';
  if (question.type === 'table') return tableReason(question, field);
  if (question.type === 'ratios' && question.data) return ratioReason(question.data, field);
  if (question.type === 'fcf' && question.data?.prior) return fcfReason(question.data, field);
