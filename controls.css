@@ -340,6 +340,8 @@
 }
 
 @layer controls{
+ .term-controls{align-items:start}
+ .match-option:focus-visible{outline-color:var(--ink)}
  .module-completion-summary{display:block;font-weight:500;line-height:1.45;margin-top:3px;white-space:normal;color:var(--muted)}
  .term-restart-actions,.match-head-actions,.match-footer{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
  .match-head-actions{flex:none;justify-content:flex-end}
