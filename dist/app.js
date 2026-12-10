@@ -9,6 +9,7 @@ import {questionHints,studyStem,setupValue,setupReason,setupConclusion,fieldOper
 import {setupChoiceLists} from './setup-choices.js?v=2-choices';
 import {guidedPrompt,studyExample} from './bottom-up.js?v=2-guided';
 import {termExample} from './term-examples.js?v=2-menu';
+import {LEARN_PROFILES_KEY,MATCH_SIZE,LEARN_TABS,profileLetter,readLearnProfiles,restoreDeckOrder,mixLearnItems,createMatchRound,restoreMatchRound,chooseMatch,revealMatchHint} from './learn-progress.js?v=2-profiles';
 
 const $=s=>document.querySelector(s),E=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const icon=(name)=>`<svg class="icon" viewBox="0 0 24 24" aria-hidden="true">${({book:'<path d="M4 4h12a4 4 0 0 1 4 4v13H7a3 3 0 0 1-3-3V4Z"/><path d="M4 17h16M9 8h6M9 12h4"/>',sun:'<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5 19 19M5 19l1.5-1.5M17.5 6.5 19 5"/>',close:'<path d="m6 6 12 12M6 18 18 6"/>',hint:'<path d="M9 18h6M10 21h4M8.5 14.5a6 6 0 1 1 7 0c-1 .7-1.5 1.5-1.5 3.5h-4c0-2-.5-2.8-1.5-3.5Z"/>',check:'<path d="m5 12 4 4L19 6"/>',flag:'<path d="M5 21V3h13l-3 5 3 5H5"/>',grid:'<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>',share:'<path d="M12 16V3m-4 4 4-4 4 4M5 12v8h14v-8"/>',home:'<path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1V10Z"/>',clock:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>'})[name]||''}</svg>`;
@@ -69,7 +70,7 @@ function renderHome(){
   <div class="mode-tiles">
    <button class="card glass-card mode-tile" data-action="terms-review">
     <span class="feature-icon">${icon('book')}</span><span class="mode-name">Learn</span>
-    <span class="mode-description">Review ${TERMS.length} terms with flashcards and examples.</span>
+    <span class="mode-description">Study ${TERMS.length} terms with flashcards, matching, and examples.</span>
     <span class="mode-open">Open Learn <span aria-hidden="true">→</span></span>
    </button>
    <button class="card glass-card mode-tile" data-action="open-practice">
@@ -116,13 +117,94 @@ function renderPractice(){
  linkCourseTerms($('#app'));
  initLanding();
 }
-let termsTab = 'cards';
+let termsTab = 'study';
 let termModule = '';
 let termQuery = '';
 let termDeck = [];
 let termDeckReady = false;
 let termPosition = 0;
 let termRevealed = false;
+let termReviewed = new Set();
+let matchRound = null;
+let learnProfiles;
+let learnStorageWarned = false;
+const termById = new Map(TERMS.map(term=>[term.id,term]));
+try { learnProfiles = readLearnProfiles(localStorage); }
+catch { learnProfiles = {active:'A',profiles:{A:{}}}; }
+
+function filteredTerms() {
+ return TERMS.filter(term => (!termModule || term.topic === termModule) && matchesTerm(term, termQuery));
+}
+
+function restoreLearnProgress() {
+ const saved = learnProfiles.profiles[learnProfiles.active] || {};
+ termsTab = LEARN_TABS.includes(saved.tab) ? saved.tab : 'study';
+ termModule = Object.hasOwn(TOPICS,saved.module) ? saved.module : '';
+ termQuery = typeof saved.query === 'string' ? saved.query.slice(0,200) : '';
+ termDeck = restoreDeckOrder(filteredTerms(),saved);
+ const savedPosition = termDeck.findIndex(term=>term.id===saved.current);
+ termPosition = savedPosition >= 0 ? savedPosition : 0;
+ termRevealed = termsTab === 'cards' && saved.bottomUp === bottomUp && saved.revealed === true;
+ termReviewed = new Set(Array.isArray(saved.reviewed) ? saved.reviewed.filter(id=>termById.has(id)) : []);
+ matchRound = restoreMatchRound(saved.match,termDeck);
+ termDeckReady = true;
+}
+
+function persistLearnProgress() {
+ if (!termDeckReady) return;
+ learnProfiles.profiles[learnProfiles.active] = {
+  tab:termsTab,module:termModule,query:termQuery,deck:termDeck.map(term=>term.id),
+  current:termDeck[termPosition]?.id ?? null,revealed:termRevealed,bottomUp,
+  reviewed:[...termReviewed],match:matchRound
+ };
+ try { localStorage.setItem(LEARN_PROFILES_KEY, JSON.stringify(learnProfiles)); }
+ catch {
+  if (!learnStorageWarned) {
+   learnStorageWarned = true;
+   toast('Study progress cannot be saved on this device.');
+  }
+ }
+ const status = $('#learn-progress');
+ if (status) status.textContent = termReviewed.size + ' / ' + TERMS.length + ' terms reviewed';
+}
+
+function learnProfileBar() {
+ return '<div class="learn-profile-bar"><button class="small profile-trigger" data-action="study-profiles" aria-label="Switch study profile, current profile ' +
+  E(learnProfiles.active) + '"><span class="profile-avatar" aria-hidden="true">' + E(learnProfiles.active) +
+  '</span><span>Profile ' + E(learnProfiles.active) + '</span><span class="muted">Switch</span></button>' +
+  '<p class="smalltext muted" id="learn-progress">' + termReviewed.size + ' / ' + TERMS.length + ' terms reviewed</p></div>';
+}
+
+function showStudyProfiles() {
+ const names = Object.keys(learnProfiles.profiles).sort();
+ const buttons = names.map(name => '<button type="button" class="profile-tile" data-action="profile-select" data-profile="' +
+  E(name) + '" aria-pressed="' + (learnProfiles.active===name) + '" aria-label="Profile ' + E(name) + '">' +
+  '<span class="profile-avatar">' + E(name) + '</span><span>Profile ' + E(name) + '</span></button>').join('');
+ showModal('Study profiles','<p class="muted">Each letter saves its own Learn progress on this device.</p>' +
+  '<div class="profile-grid">' + buttons + '</div><label class="profile-letter-label" for="profile-letter">Enter a letter (A–Z)</label>' +
+  '<div class="profile-entry"><input id="profile-letter" maxlength="1" pattern="[A-Za-z]" autocapitalize="characters" autocomplete="off" placeholder="B">' +
+  '<button class="primary" data-action="profile-open">Open profile</button></div>');
+}
+
+function switchStudyProfile(value) {
+ const letter = profileLetter(value);
+ if (!letter) return toast('Enter one letter from A to Z.');
+ persistLearnProgress();
+ if (!Object.hasOwn(learnProfiles.profiles,letter)) learnProfiles.profiles[letter] = {};
+ learnProfiles.active = letter;
+ restoreLearnProgress();
+ $('#modal').close();
+ renderTermsReview();
+ $('[data-action=study-profiles]')?.focus({preventScroll:true});
+}
+
+function resetTermDeck() {
+ termDeckReady = true;
+ termDeck = filteredTerms();
+ termPosition = 0;
+ termRevealed = false;
+ matchRound = null;
+}
 
 function showTerm(id) {
  const term = TERMS.find(entry => entry.id === id);
@@ -139,15 +221,69 @@ function termReference(term) {
  return 'Module ' + TOPICS[term.topic].module + ' · Review PDF ' + (/[-,]/.test(term.pages) ? 'pp. ' : 'p. ') + term.pages;
 }
 
-function resetTermDeck() {
- termDeckReady = true;
- termDeck = TERMS.filter(term => (!termModule || term.topic === termModule) && matchesTerm(term, termQuery));
- termPosition = 0;
- termRevealed = false;
+function matchButton(round,side,id) {
+ const term = termById.get(id);
+ const matched = round.matched.includes(id);
+ const selected = round.selected?.side===side && round.selected.id===id;
+ const hinted = round.hint?.side===side && round.hint.id===id;
+ const wrong = round.wrong?.side===side && round.wrong.id===id;
+ const label = side==='term' ? term.name : bottomUp ? termExample(term) : term.definition;
+ return '<button type="button" class="match-option' + (matched?' match-matched':'') +
+  (hinted?' match-hinted':'') + (wrong?' match-wrong':'') + '" data-action="match-select" data-side="' +
+  side + '" data-term-id="' + E(id) + '" aria-pressed="' + selected + '"' + (matched?' disabled':'') + '>' +
+  '<span>' + E(label) + '</span>' + (matched?'<span class="match-tag">✓ Matched</span>':hinted?'<span class="match-tag">Hint</span>':'') + '</button>';
 }
+
+function renderMatching(root) {
+ if (!termDeck.length) {
+  root.innerHTML = '<p class="empty-state" role="status">No matching terms. Try another search or module.</p>';
+  return;
+ }
+ if (!matchRound) matchRound = createMatchRound(termDeck);
+ const round = matchRound;
+ const complete = round.matched.length===round.terms.length;
+ const done = complete && round.offset + round.terms.length >= termDeck.length;
+ const status = done ? 'All terms in this deck matched!' : complete ? 'Round complete. Continue when ready.' :
+  round.feedback==='wrong' ? 'Try another match. Your first selection is still active.' :
+  round.feedback==='hint' ? 'The highlighted card is the match.' :
+  round.feedback==='correct' ? 'Correct match!' :
+  'Select a term and its ' + (bottomUp?'example':'definition') + '.';
+ root.innerHTML = '<article class="card glass-card match-card" aria-label="Matching game">' +
+  '<div class="match-head"><div><h2>Match the pairs</h2><p class="smalltext muted">Round ' +
+  (Math.floor(round.offset/MATCH_SIZE)+1) + ' · ' + round.matched.length + ' / ' + round.terms.length +
+  ' pairs · Deck ' + (round.offset+round.matched.length) + ' / ' + termDeck.length + '</p></div>' +
+  '<button class="small" data-action="match-hint"' + (complete?' disabled':'') + '>' + icon('hint') + 'Hint</button></div>' +
+  '<div class="match-columns"><section class="match-column" aria-label="Terms"><h3>Terms</h3>' +
+  round.terms.map(id=>matchButton(round,'term',id)).join('') + '</section>' +
+  '<section class="match-column" aria-label="' + (bottomUp?'Examples':'Definitions') + '"><h3>' +
+  (bottomUp?'Examples':'Definitions') + '</h3>' + round.clues.map(id=>matchButton(round,'clue',id)).join('') +
+  '</section></div><p class="match-status ' + (round.feedback==='wrong'?'match-status-wrong':'') + '" role="status">' + E(status) + '</p>' +
+  (complete?'<button class="primary" data-action="match-next">'+(done?'Restart matching':'Next round')+'</button>':'') +
+  '</article>';
+}
+
+function updateMatch(action,side,id) {
+ if (!matchRound) return;
+ if (action==='match-hint') matchRound = revealMatchHint(matchRound);
+ if (action==='match-select') {
+  matchRound = chooseMatch(matchRound,side,id);
+  for (const matched of matchRound.matched) termReviewed.add(matched);
+ }
+ if (action==='match-next') matchRound = createMatchRound(termDeck,matchRound.offset+matchRound.terms.length);
+ renderTermResults();
+ const previous = action==='match-select' ? $('[data-action=match-select][data-side="' + side + '"][data-term-id="' + E(id) + '"]') : $('[data-action='+action+']');
+ const target = previous && !previous.disabled ? previous : $('[data-action=match-select]:not(:disabled)') ?? $('[data-action=match-next]');
+ target?.focus({preventScroll:true});
+}
+
 
 function renderTermResults() {
  const root = $('#term-results');
+ if (termsTab === 'match') {
+  renderMatching(root);
+  persistLearnProgress();
+  return;
+ }
  if (termsTab === 'glossary') {
   const sorted = [...termDeck].sort((a, b) => a.name.localeCompare(b.name));
   root.innerHTML = '<p class="muted term-result-count" role="status">' + sorted.length + ' ' + (sorted.length === 1 ? 'term' : 'terms') + '</p>' +
@@ -155,13 +291,18 @@ function renderTermResults() {
     '<li class="card" data-glossary-id="' + E(term.id) + '"><h3>' + E(term.name) + '</h3><p>' + E(term.definition) + '</p><p class="smalltext muted">' + E(termReference(term)) + '</p></li>'
    ).join('') + '</ul>' : '<p class="empty-state">No matching terms. Try a shorter search or choose all modules.</p>');
   linkCourseTerms(root);
+  persistLearnProgress();
   return;
  }
  const term = termDeck[termPosition];
  if (!term) {
   root.innerHTML = '<p class="empty-state" role="status">No matching terms. Try a shorter search or choose all modules.</p>';
+  persistLearnProgress();
   return;
  }
+ const reading = termsTab === 'study';
+ const showAnswer = reading || termRevealed;
+ if (showAnswer) termReviewed.add(term.id);
  const front = bottomUp
   ? '<p class="term-front-label">Example</p><p class="term-example">' + E(termExample(term)) + '</p>'
   : '<p class="term-front-label">Term</p><h2 data-skip-terms>' + E(term.name) + '</h2>';
@@ -169,20 +310,23 @@ function renderTermResults() {
  const revealLabel = bottomUp ? 'Show term' : 'Show definition';
  const revealed = (bottomUp ? '<h2>' + E(term.name) + '</h2>' : '') +
   '<p>' + E(term.definition) + '</p>';
- root.innerHTML = '<article class="card glass-card term-flashcard" data-glossary-id="' + E(term.id) + '" aria-label="Review flashcard">' +
+ root.innerHTML = '<article class="card glass-card term-flashcard" data-glossary-id="' + E(term.id) + '" aria-label="' + (reading?'Study card':'Review flashcard') + '" tabindex="-1">' +
   '<div class="term-progress-row"><p class="smalltext muted term-progress">Card ' + (termPosition + 1) + ' of ' + termDeck.length + '</p>' +
   '<p class="smalltext muted">' + E(termReference(term)) + '</p></div>' +
   '<div class="term-progress-track" role="progressbar" aria-label="Position in flashcards" aria-valuemin="0" aria-valuemax="' + termDeck.length + '" aria-valuenow="' + (termPosition + 1) + '">' +
   '<span style="width:' + ((termPosition + 1) / termDeck.length * 100).toFixed(2) + '%"></span></div>' +
   '<div class="term-front">' + front + '</div><div id="flash-definition" class="flash-definition" aria-live="polite">' +
-  (termRevealed ? '<div class="term-reveal">' + revealed + '</div>' : '<p class="muted">' + E(revealPrompt) + '</p>') +
+  (showAnswer ? '<div class="term-reveal">' + revealed + '</div>' : '<p class="muted">' + E(revealPrompt) + '</p>') +
   '</div><div class="term-card-actions">' +
   '<button data-action="term-previous" ' + (termPosition === 0 ? 'disabled' : '') + '>Previous</button>' +
-  '<button class="primary" data-action="term-flip" aria-controls="flash-definition" aria-expanded="' + termRevealed + '">' +
-  (termRevealed ? 'Hide answer' : revealLabel) + '</button>' +
+  (reading ? '' : '<button class="primary" data-action="term-flip" aria-controls="flash-definition" aria-expanded="' + termRevealed + '">' +
+  (termRevealed ? 'Hide answer' : revealLabel) + '</button>') +
   '<button data-action="term-next" ' + (termPosition + 1 === termDeck.length ? 'disabled' : '') + '>Next</button></div></article>' +
-  '<button class="small terms-shuffle" data-action="term-shuffle" ' + (termDeck.length < 2 ? 'disabled' : '') + '>Shuffle cards</button>';
+  '<div class="term-footer"><button class="small terms-shuffle" data-action="term-shuffle" ' + (termDeck.length < 2 ? 'disabled' : '') + '>Shuffle cards</button>' +
+  '<p class="smalltext muted card-shortcuts"><kbd>A</kbd> / <kbd>←</kbd> Previous · <kbd>D</kbd> / <kbd>→</kbd> Next' +
+  (reading?'':' · <kbd>Space</kbd> Flip') + '</p></div>';
  linkCourseTerms(root);
+ persistLearnProgress();
 }
 
 function renderTermsReview() {
@@ -191,10 +335,11 @@ function renderTermsReview() {
  const moduleOptions = Object.entries(TOPICS).map(([id, topic]) => '<option value="' + E(id) + '"' +
   (id === termModule ? ' selected' : '') + '>' + topic.module + '. ' + E(topic.title) + '</option>').join('');
  $('#app').innerHTML = header() + '<main id="main" class="wrap terms-review">' +
-  sectionHeading('Learn','Study terms with flashcards. Search any word, abbreviation, or module.') +
+  sectionHeading('Learn','Study terms, test your recall, or match pairs.') +
+  learnProfileBar() +
   '<div class="term-controls"><div class="segmented term-mode" role="group" aria-label="Terms review format">' +
-  ['cards', 'glossary'].map(tab => '<button data-action="terms-tab" data-tab="' + tab +
-   '" aria-pressed="' + (termsTab === tab) + '">' + (tab === 'cards' ? 'Flashcards' : 'Glossary') + '</button>').join('') +
+  LEARN_TABS.map(tab => '<button data-action="terms-tab" data-tab="' + tab +
+   '" aria-pressed="' + (termsTab === tab) + '">' + ({study:'Study',cards:'Flashcards',match:'Match',glossary:'Glossary'}[tab]) + '</button>').join('') +
   '</div><label for="term-module">Module<select class="reference-jump" id="term-module"><option value="">All modules</option>' +
   moduleOptions + '</select></label><label for="term-search">Find a term<input id="term-search" type="search" placeholder="Example: ROE" value="' +
   E(termQuery) + '"></label></div><div id="term-results"></div></main>';
@@ -208,29 +353,35 @@ function openTermsReview() {
  url.search = '';
  url.hash = 'learn';
  history.replaceState({}, '', url);
- if (!termDeckReady) resetTermDeck();
+ if (!termDeckReady) restoreLearnProgress();
  renderTermsReview();
  window.scrollTo(0, 0);
 }
 
 function redrawTermCard(action) {
+ if (!termDeck.length || !['study','cards'].includes(termsTab)) return;
  if (action === 'term-flip') {
+  if (termsTab !== 'cards') return;
   termRevealed = !termRevealed;
  } else {
-  if (action === 'term-next') termPosition = Math.min(termDeck.length - 1, termPosition + 1);
-  if (action === 'term-previous') termPosition = Math.max(0, termPosition - 1);
+  if (action === 'term-next') {
+   if (termPosition + 1 === termDeck.length) return;
+   termPosition++;
+  }
+  if (action === 'term-previous') {
+   if (termPosition === 0) return;
+   termPosition--;
+  }
   if (action === 'term-shuffle') {
-   for (let i = termDeck.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [termDeck[i], termDeck[j]] = [termDeck[j], termDeck[i]];
-   }
+   termDeck = mixLearnItems(termDeck);
    termPosition = 0;
+   matchRound = null;
   }
   termRevealed = false;
  }
  renderTermResults();
- const control = $('[data-action=' + action + ']');
- (control && !control.disabled ? control : $('[data-action=term-flip]'))?.focus({preventScroll: true});
+ const target = action === 'term-flip' ? $('[data-action=term-flip]') : $('.term-flashcard');
+ target?.focus({preventScroll:true});
 }
 
 function operationHints(q) {
@@ -471,21 +622,27 @@ document.addEventListener('click',async e=>{const b=e.target.closest('[data-acti
   const state = b.querySelector('[data-study-layout-state]');
   if (state) state.textContent = bottomUp ? 'On' : 'Off';
   try { localStorage.setItem(BOTTOM_UP, bottomUp ? 'on' : 'off'); } catch {}
-  if (screen === 'terms') {
+  if (termDeckReady) {
    termRevealed = false;
-   renderTermResults();
+   if (screen === 'terms') renderTermResults();
+   else persistLearnProgress();
   }
   break;
  }
  case'open-practice':openPractice();break;
  case'terms-review':openTermsReview();break;
  case'terms-tab':{
+  if (!LEARN_TABS.includes(b.dataset.tab)) break;
   termsTab=b.dataset.tab;
   renderTermsReview();
   $('[data-action=terms-tab][aria-pressed=true]')?.focus({preventScroll:true});
   break;
  }
  case'term-flip':case'term-next':case'term-previous':case'term-shuffle':redrawTermCard(a);break;
+ case'study-profiles':showStudyProfiles();break;
+ case'profile-select':switchStudyProfile(b.dataset.profile);break;
+ case'profile-open':switchStudyProfile($('#profile-letter').value);break;
+ case'match-select':case'match-hint':case'match-next':updateMatch(a,b.dataset.side,b.dataset.termId);break;
  case'define-term':showTerm(b.dataset.termId);break;
  case'close-term':$('#term-dialog').close();break;
  case'theme':{const t=document.documentElement.dataset.theme==='dark'?'light':'dark';document.documentElement.dataset.theme=t;b.setAttribute('aria-pressed',String(t==='dark'));try{localStorage.setItem('exam-studio.theme',t);}catch{}break;}
@@ -540,13 +697,37 @@ document.addEventListener('click',async e=>{const b=e.target.closest('[data-acti
  case'import':$('#import-file').click();break;case'notebook':notebook();break;
  }}catch(err){console.error(err);toast('Something needs attention: '+err.message);}});
 $('#reference-shade').addEventListener('click',()=>closeCheat());document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('#modal').open&&!$('#term-dialog').open)closeCheat();});
+document.addEventListener('keydown',e=>{
+ if (e.key === 'Enter' && e.target?.id === 'profile-letter' && $('#modal').open) {
+  e.preventDefault();
+  switchStudyProfile(e.target.value);
+  return;
+ }
+ if (screen !== 'terms' || !['study','cards'].includes(termsTab) ||
+  e.ctrlKey || e.metaKey || e.altKey || e.repeat || e.isComposing || e.defaultPrevented ||
+  $('#modal').open || $('#term-dialog').open || !$('#reference').hidden ||
+  e.target?.closest?.('input,textarea,select,[contenteditable=true]')) return;
+ const key = e.key.toLowerCase();
+ let action;
+ if (key === 'a' || key === 'arrowleft') action='term-previous';
+ if (key === 'd' || key === 'arrowright') action='term-next';
+ if (key === ' ' && termsTab === 'cards') {
+  const interactive = e.target?.closest?.('button,a,summary,[role=button]');
+  if (interactive && (!interactive.closest('.term-flashcard') || interactive.dataset.action==='define-term')) return;
+  action='term-flip';
+ }
+ if (action) {
+  e.preventDefault();
+  redrawTermCard(action);
+ }
+});
 document.addEventListener('toggle',e=>{if(screen==='exam'&&e.target.matches('details.solution')&&e.target.open&&!response(current()).revealed){response(current()).revealed=true;persist();}},true);
 function validAttempt(a){return a&&typeof a.id==='string'&&a.exam?.version==='1'&&a.exam?.course==='bus170'&&Array.isArray(a.exam.questions)&&a.exam.questions.length>0&&a.exam.questions.length<=45&&a.exam.questions.every(q=>/^q\d+$/.test(q.id)&&TOPICS[q.topic]&&Number.isFinite(q.points)&&q.points>0&&['mcq','table','ratios','fcf','wacc','project'].includes(q.type)&&typeof q.stem==='string'&&(q.type==='mcq'?Array.isArray(q.options)&&q.options.length>=2&&q.options.length<=5&&q.options.filter(o=>o.correct).length===1:Array.isArray(q.fields)&&q.fields.length<=20&&q.fields.every(f=>/^[A-Za-z0-9_-]+$/.test(f.id)&&['blank','type','rate','number','expression','formula'].includes(f.kind))))&&a.responses&&typeof a.responses==='object';}
 $('#import-file').addEventListener('change',async e=>{const f=e.target.files[0];if(!f)return;try{if(f.size>8e6)throw Error('Choose a backup smaller than 8 MB.');const x=JSON.parse(await f.text());if(x.kind!=='exam-studio-backup'||!Array.isArray(x.attempts)||!x.attempts.length||!x.attempts.every(validAttempt))throw Error('This is not a compatible Exam Studio finance backup.');persist(true);for(const a of x.attempts){a.exam=setupExam(a.exam);const i=db.attempts.findIndex(b=>b.id===a.id);if(i>=0)db.attempts[i]=a;else db.attempts.push(a);}active=db.attempts.find(a=>a.id===x.activeId)||x.attempts[0];persist(true);setUrl(active.exam);if(active.finished)renderReport();else renderExam();toast('Backup imported. Your questions, answers, and report are restored.');}catch(err){toast(err.message);}e.target.value='';});
 function renderLandingRoute() {
  if (shared || location.hash === '#practice') renderPractice();
  else if (location.hash === '#learn') {
-  if (!termDeckReady) resetTermDeck();
+  if (!termDeckReady) restoreLearnProgress();
   renderTermsReview();
  } else renderHome();
 }
